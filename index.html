@@ -172,6 +172,15 @@ pre.draft{white-space:pre-wrap;font-family:var(--body);background:var(--bg);bord
 .card .pm-tag{align-self:flex-start}
 button.unit-pill{font:inherit;font-size:inherit;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
 button.unit-pill:hover,button.unit-pill:focus-visible{border-color:var(--accent);color:var(--accent)}
+.unit-field{display:flex;flex-direction:column;gap:4px}
+.unit-field>label{font-size:13px;font-weight:500;color:var(--muted)}
+.unit-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:text;min-height:42px}
+.unit-chips:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+#unitChipList{display:contents}
+.unit-chip{display:inline-flex;align-items:center;gap:4px;background:var(--accent-soft);color:var(--accent);font-weight:600;font-size:13px;border-radius:999px;padding:2px 4px 2px 10px}
+.unit-chip button{border:none;background:none;color:inherit;font-size:16px;line-height:1;padding:0 4px;cursor:pointer;border-radius:999px}
+.unit-chip button:hover,.unit-chip button:focus-visible{background:var(--accent);color:#fff}
+.unit-chips input{flex:1 1 160px;min-width:120px;border:none !important;outline:none;box-shadow:none !important;background:transparent !important;padding:4px 2px !important;font:inherit}
 .unit-box{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:14px}
 .card.pm-card-task{background:var(--pm-soft);border-color:var(--pm);border-style:dashed}
 .card.pm-card-task:hover{border-style:solid}
@@ -967,7 +976,7 @@ function deleteControl(kind, id){
 function taskModal(t, prefill){
   const isNew = !t; t = t || {status:"todo", due:addDays(today(),14), ownerId:"", category:"", ...(prefill||{})};
   const related = isNew ? [] : S.contacts.filter(c=>c.taskId===t.id);
-  mf = {coll:"tasks", taskId: isNew ? uid() : t.id, isNew, files: (t.files||[]).map(f=>({...f})), uploads: []};
+  mf = {coll:"tasks", taskId: isNew ? uid() : t.id, isNew, files: (t.files||[]).map(f=>({...f})), uploads: [], units: taskUnits(t).slice()};
   openModal(`<h2>${isNew?"New task":"Edit task"}</h2>
   <form class="form" id="taskForm">
     <label class="full">What needs doing<input id="tTitle" name="title" required value="${esc(t.title)}" placeholder="e.g. Get quotes for roof inspection"></label>
@@ -975,14 +984,32 @@ function taskModal(t, prefill){
     <label>Status<select id="tStatus" name="status">${opts(STATUSES, t.status)}</select></label>
     <label>Due date<input id="tDue" type="date" name="due" value="${esc(t.due||"")}"></label>
     <label>Category<select id="tCat" name="category"><option value="">—</option>${opts(CATEGORIES.map(c=>[c,c]), t.category)}</select></label>
-    <label>Unit(s)<input id="tUnits" name="units" list="unitList" autocomplete="off" value="${esc(taskUnits(t).join(", "))}" placeholder="e.g. 204, 207"><datalist id="unitList">${knownUnits().map(u=>`<option value="${esc(u)}">`).join("")}</datalist></label>
+    <div class="full unit-field"><label for="tUnitIn">Units</label><div class="unit-chips" id="unitChips"><span id="unitChipList"></span><input id="tUnitIn" list="unitList" autocomplete="off" enterkeyhint="done" placeholder="Type a unit # and press Enter" aria-describedby="unitHint"></div><datalist id="unitList">${knownUnits().map(u=>`<option value="${esc(u)}">`).join("")}</datalist><small class="sub" id="unitHint">Optional. Press Enter after each unit to add another.</small></div>
     ${S.contractors.length ? `<label class="full">Contractor (optional)<select id="tCtr" name="contractorId"><option value="">None</option>${opts(S.contractors.slice().sort((a,b)=>a.company.localeCompare(b.company)).map(c=>[c.id, `${c.company}${c.trade?` · ${c.trade}`:""}`]), t.contractorId||"")}</select></label>` : ""}
     <label class="full">Notes<span class="mention-wrap"><textarea id="tNotes" name="notes" data-mentions placeholder="Details. Type @ to tag a member.">${esc(t.notes)}</textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     ${related.length ? `<div class="full"><small class="sub">PM contacts about this task: ${related.map(c=>`<button type="button" class="link" data-act="edit-contact" data-id="${c.id}">${esc(c.subject)}</button> (${fmt(c.date)})`).join("; ")}</small></div>`:""}
     ${attachSection()}
     ${commentSection()}
   </form>
-  <div class="modal-acts"><div>${isNew?"":deleteControl("tasks", t.id)}</div><div><button type="button" data-act="close">Cancel</button><button type="button" class="primary" data-act="save-task" data-id="${isNew?"":t.id}">Save</button></div></div>`, m => { renderFileList(); wireFileDrop(m); renderComments(); wireMentions(m); });
+  <div class="modal-acts"><div>${isNew?"":deleteControl("tasks", t.id)}</div><div><button type="button" data-act="close">Cancel</button><button type="button" class="primary" data-act="save-task" data-id="${isNew?"":t.id}">Save</button></div></div>`, m => { renderFileList(); wireFileDrop(m); renderComments(); wireMentions(m); renderUnitChips(); wireUnitInput(m); });
+}
+function renderUnitChips(){
+  const el = $("#unitChipList"); if(!el || !mf) return;
+  el.innerHTML = (mf.units||[]).map(u=>`<span class="unit-chip">Unit ${esc(u)}<button type="button" data-act="unit-remove" data-unit="${esc(u)}" aria-label="Remove unit ${esc(u)}" title="Remove">×</button></span>`).join("");
+}
+function addUnits(raw){
+  if(!mf) return false; const add = parseUnits(raw).filter(u => !mf.units.includes(u));
+  mf.units.push(...add); renderUnitChips(); return true;
+}
+function wireUnitInput(m){
+  const inp = $("#tUnitIn", m); if(!inp) return;
+  inp.addEventListener("keydown", e => {
+    if(e.key === "Enter" || e.key === ","){ e.preventDefault(); if(inp.value.trim()){ addUnits(inp.value); inp.value = ""; } }
+    else if(e.key === "Backspace" && !inp.value && mf && mf.units.length){ mf.units.pop(); renderUnitChips(); }
+  });
+  inp.addEventListener("blur", () => { if(inp.value.trim()){ addUnits(inp.value); inp.value = ""; } });
+  inp.addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text") || ""; if(/[,;\n]/.test(t)){ e.preventDefault(); addUnits(t); } });
+  $("#unitChips", m).addEventListener("click", e => { if(e.target.id === "unitChips" || e.target.id === "unitChipList") inp.focus(); });
 }
 
 function contactModal(c, prefill){
@@ -1728,6 +1755,7 @@ document.addEventListener("click", async ev => {
     case "close": closeModal(); break;
     case "new-task": taskModal(); break;
     case "edit-task": taskModal(S.tasks.find(t=>t.id===id)); break;
+    case "unit-remove": { if(mf && mf.units){ mf.units = mf.units.filter(u => u !== b.dataset.unit); renderUnitChips(); $("#tUnitIn")?.focus(); } break; }
     case "unit-filter": { filt.unit = b.dataset.unit || ""; if(filt.unit){ tq = ""; } if($("#modalRoot").innerHTML) closeModal(); if(location.hash !== "#tasks") location.hash = "#tasks"; else render(); window.scrollTo({top:0}); break; }
     case "member-tasks": memberTasksModal(id); break;
     case "tile": tileModal(id); break;
@@ -1916,7 +1944,7 @@ document.addEventListener("click", async ev => {
       const f = $("#taskForm"); if(!f.reportValidity()) return;
       if(mf && mf.uploads.some(u=>!u.error)){ toast("Wait for uploads to finish"); return; }
       const d = formData(f); const prev = id ? clean(S.tasks.find(t=>t.id===id)) : {created:today()};
-      d.units = parseUnits(d.units);
+      { const pend = $("#tUnitIn"); if(pend && pend.value.trim()){ addUnits(pend.value); pend.value = ""; } d.units = mf && mf.units ? mf.units.slice() : parseUnits(d.units); }
       if(mf) d.files = mf.files;
       const tid = id || mf.taskId;
       if(await store.set("tasks", tid, {...prev, ...d})){
