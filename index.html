@@ -170,6 +170,9 @@ pre.draft{white-space:pre-wrap;font-family:var(--body);background:var(--bg);bord
 .mention.me{background:var(--soon-soft);color:var(--soon)}
 .pm-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--pm);background:var(--pm-soft);border:1px solid var(--pm);border-radius:4px;padding:0 5px;vertical-align:1px}
 .card .pm-tag{align-self:flex-start}
+button.unit-pill{font:inherit;font-size:inherit;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+button.unit-pill:hover,button.unit-pill:focus-visible{border-color:var(--accent);color:var(--accent)}
+.unit-box{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:14px}
 .card.pm-card-task{background:var(--pm-soft);border-color:var(--pm);border-style:dashed}
 .card.pm-card-task:hover{border-style:solid}
 .row.pm-row .title{color:var(--fg)}
@@ -521,6 +524,8 @@ function demoData(){
       {id:"t4",title:"Fall gutter cleaning",ownerId:"m4",status:"done",due:addDays(t,-12),category:"Maintenance",notes:"Completed by contractor.",created:addDays(t,-40),example:true},
       {id:"t6",title:"Book annual fire alarm and extinguisher inspection",ownerId:"pm",status:"doing",due:addDays(t,9),category:"Maintenance",notes:"PM booking with the usual fire safety contractor. Needs access to every unit.",created:addDays(t,-8),example:true},
       {id:"t5",title:"Update pet bylaw wording for AGM",ownerId:"",status:"todo",due:addDays(t,21),category:"Bylaws",notes:"",created:addDays(t,-2),example:true},
+      {id:"t7",title:"Investigate skylight leak",ownerId:"pm",status:"waiting",due:addDays(t,5),category:"Repairs",units:["204"],notes:"Owner reports water staining around the skylight after heavy rain.",created:addDays(t,-6),example:true},
+      {id:"t8",title:"Approve heat pump installation request",ownerId:"m2",status:"done",due:addDays(t,-10),category:"Maintenance",units:["204","112"],notes:"Two owners applied together. Approved with standard conditions.",created:addDays(t,-30),example:true},
     ],
     contacts:[
       {id:"c1",date:addDays(t,-14),method:"email",byId:"m1",subject:"Parkade gate keeps sticking open",summary:"Asked PM to get repair quotes. PM said they'd reply within a week.",ref:"WO-2291",followUpDate:addDays(t,-7),followUpDone:false,taskId:"t1",example:true},
@@ -826,7 +831,7 @@ function taskRow(t){
   return `<div class="row ${isPmTask(t)?"pm-row":""}"${openAttr("edit-task",t.id,t.title)}>
     <div>
       <div class="title">${isPmTask(t)?'<span class="pm-tag">PM</span> ':""}${esc(t.title)}${exPill(t)}</div>
-      <div class="meta"><span class="pill ${t.status==="done"?"ok":t.status==="waiting"?"acc":""}">${statusLabel(t.status)}</span><span>Task · ${esc(memberName(t.ownerId))}</span><span class="date">Due ${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}</div>
+      <div class="meta"><span class="pill ${t.status==="done"?"ok":t.status==="waiting"?"acc":""}">${statusLabel(t.status)}</span><span>Task · ${esc(memberName(t.ownerId))}</span><span class="date">Due ${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${unitPills(t)}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}</div>
     </div>
     <div class="acts"></div>
   </div>`;
@@ -852,26 +857,49 @@ function contactRow(c, compact){
   </div>`;
 }
 
-let filt = { owner:"", cat:"", layout:"board", pmShow:"open" };
-try { const saved = JSON.parse(localStorage.getItem("wcd-filters")||"{}"); filt = {...filt, ...saved}; } catch(e){}
-function saveFilters(){ try{ localStorage.setItem("wcd-filters", JSON.stringify(filt)); }catch(e){} }
+let filt = { owner:"", cat:"", unit:"", layout:"board", pmShow:"open" };
+try { const saved = JSON.parse(localStorage.getItem("wcd-filters")||"{}"); filt = {...filt, ...saved, unit:""}; } catch(e){}
+function saveFilters(){ try{ const {unit, ...keep} = filt; localStorage.setItem("wcd-filters", JSON.stringify(keep)); }catch(e){} }
 function restoreFilters(){}
+let tq = "";
+/* Unit numbers on tasks: stored as an array of strings like ["204","207"]. */
+const parseUnits = v => [...new Set(String(v||"").split(/[,;\/&]+|\s+and\s+/i).map(x=>x.replace(/^\s*(unit|suite|apt\.?|#)\s*/i,"").replace(/^#/,"").trim().toUpperCase()).filter(x=>x && x.length<=10))];
+const taskUnits = t => Array.isArray(t.units) ? t.units : parseUnits(t.units);
+const unitSort = (a,b) => a.localeCompare(b, undefined, {numeric:true});
+const allUnits = () => [...new Set(S.tasks.flatMap(taskUnits))].sort(unitSort);
+const knownUnits = () => [...new Set(allUnits().concat(S.members.map(m=>String(m.unit||"").trim().toUpperCase()).filter(Boolean)))].sort(unitSort);
+const unitPills = t => taskUnits(t).map(u=>`<button type="button" class="pill unit-pill" data-act="unit-filter" data-unit="${esc(u)}" title="Show every task for unit ${esc(u)}">Unit ${esc(u)}</button>`).join("");
+function taskMatches(t, q){
+  if(!q) return true;
+  const hay = [t.title, t.notes, t.category, memberName(t.ownerId), t.contractorId && contractor(t.contractorId)?.company, ...taskUnits(t).map(u=>"unit "+u)].join(" ").toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
 
 function viewTasks(){
   let ts = S.tasks.slice();
   if(filt.owner) ts = ts.filter(t => filt.owner==="none" ? orphaned(t) : t.ownerId===filt.owner);
   if(filt.cat) ts = ts.filter(t => t.category===filt.cat);
+  if(filt.unit) ts = ts.filter(t => taskUnits(t).includes(filt.unit));
+  const q = tq.trim().toLowerCase(); if(q) ts = ts.filter(t => taskMatches(t, q));
   ts.sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  const units = allUnits(); if(filt.unit && !units.includes(filt.unit)) units.push(filt.unit);
   const filters = `<div class="filters" data-filter-root>
+    <input id="tSearch" type="search" placeholder="Search tasks, notes or a unit #" value="${esc(tq)}" aria-label="Search tasks">
     <select id="fOwner" aria-label="Filter by owner"><option value="">Everyone</option><option value="none" ${filt.owner==="none"?"selected":""}>No owner</option><option value="pm" ${filt.owner==="pm"?"selected":""}>Property Manager</option>${S.members.map(m=>`<option value="${m.id}" ${filt.owner===m.id?"selected":""}>${esc(memberName(m.id))}</option>`).join("")}</select>
     <select id="fCat" aria-label="Filter by category"><option value="">All categories</option>${CATEGORIES.map(c=>`<option ${filt.cat===c?"selected":""}>${c}</option>`).join("")}</select>
+    <select id="fUnit" aria-label="Filter by unit"><option value="">All units</option>${units.map(u=>`<option value="${esc(u)}" ${filt.unit===u?"selected":""}>Unit ${esc(u)}</option>`).join("")}</select>
     <select id="fLayout" aria-label="Layout"><option value="board" ${filt.layout==="board"?"selected":""}>Board</option><option value="list" ${filt.layout==="list"?"selected":""}>List</option></select>
   </div>`;
+  let unitBox = "";
+  if(filt.unit){
+    const open = ts.filter(t=>t.status!=="done").length, done = ts.length - open;
+    unitBox = `<div class="unit-box"><div><b>Unit ${esc(filt.unit)}</b> · ${ts.length} task${ts.length===1?"":"s"}${ts.length?` (${open} open, ${done} done)`:""}${(filt.owner||filt.cat||q)?` matching your other filters`:""}</div><button type="button" class="small" data-act="unit-filter" data-unit="">Show all units</button></div>`;
+  }
   let body;
   if(!S.tasks.length) body = `<div class="empty">No tasks yet. Use <b>New task</b> to add the first one, like "Get quotes for roof inspection".</div>`;
   else if(filt.layout==="list") body = `<div class="panel"><div class="list">${ts.map(taskRow).join("") || `<div class="empty">No tasks match these filters.</div>`}</div></div>`;
-  else body = `<div class="board">${STATUSES.map(([k,label]) => { const col = ts.filter(t=>(t.status||"todo")===k); return `<div class="col"><h3><span>${label}</span><span>${col.length}</span></h3>${col.map(t=>{const ds=dueState(t.due,t.status==="done");return `<div class="card ${isPmTask(t)?"pm-card-task":""}" ${ro()?"":`data-act="edit-task" data-id="${t.id}" role="button" tabindex="0"`}>${isPmTask(t)?'<span class="pm-tag">PM task</span>':""}<div class="t">${esc(t.title)}</div><div class="m"><span>${esc(memberName(t.ownerId))}</span><span class="date">${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${t.category?`<span class="pill">${esc(t.category)}</span>`:""}${t.contractorId && contractor(t.contractorId)?`<span class="pill" title="Contractor">${esc(contractor(t.contractorId).company)}</span>`:""}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}${cmCount(t)}${exPill(t)}</div></div>`}).join("")}</div>`; }).join("")}</div>`;
-  return `<div class="section-head"><div><h2>Tasks</h2><p class="sub">Every council action item, who owns it, and when it's due.</p></div>${ro()?"":`<div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="import-minutes">Import minutes</button><button class="primary" data-act="new-task">New task</button></div>`}</div>${filters}${body}`;
+  else body = `<div class="board">${STATUSES.map(([k,label]) => { const col = ts.filter(t=>(t.status||"todo")===k); return `<div class="col"><h3><span>${label}</span><span>${col.length}</span></h3>${col.map(t=>{const ds=dueState(t.due,t.status==="done");return `<div class="card ${isPmTask(t)?"pm-card-task":""}" ${ro()?"":`data-act="edit-task" data-id="${t.id}" role="button" tabindex="0"`}>${isPmTask(t)?'<span class="pm-tag">PM task</span>':""}<div class="t">${esc(t.title)}</div><div class="m"><span>${esc(memberName(t.ownerId))}</span><span class="date">${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${unitPills(t)}${t.category?`<span class="pill">${esc(t.category)}</span>`:""}${t.contractorId && contractor(t.contractorId)?`<span class="pill" title="Contractor">${esc(contractor(t.contractorId).company)}</span>`:""}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}${cmCount(t)}${exPill(t)}</div></div>`}).join("")}</div>`; }).join("")}</div>`;
+  return `<div class="section-head"><div><h2>Tasks</h2><p class="sub">Every council action item, who owns it, and when it's due.</p></div>${ro()?"":`<div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="import-minutes">Import minutes</button><button class="primary" data-act="new-task">New task</button></div>`}</div>${filters}${unitBox}${body}`;
 }
 
 function viewPM(){
@@ -947,6 +975,7 @@ function taskModal(t, prefill){
     <label>Status<select id="tStatus" name="status">${opts(STATUSES, t.status)}</select></label>
     <label>Due date<input id="tDue" type="date" name="due" value="${esc(t.due||"")}"></label>
     <label>Category<select id="tCat" name="category"><option value="">—</option>${opts(CATEGORIES.map(c=>[c,c]), t.category)}</select></label>
+    <label>Unit(s)<input id="tUnits" name="units" list="unitList" autocomplete="off" value="${esc(taskUnits(t).join(", "))}" placeholder="e.g. 204, 207"><datalist id="unitList">${knownUnits().map(u=>`<option value="${esc(u)}">`).join("")}</datalist></label>
     ${S.contractors.length ? `<label class="full">Contractor (optional)<select id="tCtr" name="contractorId"><option value="">None</option>${opts(S.contractors.slice().sort((a,b)=>a.company.localeCompare(b.company)).map(c=>[c.id, `${c.company}${c.trade?` · ${c.trade}`:""}`]), t.contractorId||"")}</select></label>` : ""}
     <label class="full">Notes<span class="mention-wrap"><textarea id="tNotes" name="notes" data-mentions placeholder="Details. Type @ to tag a member.">${esc(t.notes)}</textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     ${related.length ? `<div class="full"><small class="sub">PM contacts about this task: ${related.map(c=>`<button type="button" class="link" data-act="edit-contact" data-id="${c.id}">${esc(c.subject)}</button> (${fmt(c.date)})`).join("; ")}</small></div>`:""}
@@ -1220,7 +1249,7 @@ function extractActions(text, base){
     title = title.replace(/\s{2,}/g," ").replace(/\s+([.,;])/g,"$1").replace(/[\s.,;:]+$/,"").trim();
     title = title.charAt(0).toUpperCase() + title.slice(1);
     if(title.length < 4 || seen.has(title.toLowerCase())) continue; seen.add(title.toLowerCase());
-    out.push({title, ownerId: res.pm ? "pm" : res.ownerId, due: d.due, category: guessCategory(title), status: res.pm ? "waiting" : "todo", source: r, sure: score >= 3});
+    out.push({title, ownerId: res.pm ? "pm" : res.ownerId, due: d.due, category: guessCategory(title), units: parseUnits((r.match(/\b(?:unit|suite)s?\s+#?\s*([0-9]{1,4}[A-Z]?(?:\s*(?:,|and|&)\s*#?[0-9]{1,4}[A-Z]?)*)/i)||[])[1]), status: res.pm ? "waiting" : "todo", source: r, sure: score >= 3});
   }
   return out;
 }
@@ -1699,6 +1728,7 @@ document.addEventListener("click", async ev => {
     case "close": closeModal(); break;
     case "new-task": taskModal(); break;
     case "edit-task": taskModal(S.tasks.find(t=>t.id===id)); break;
+    case "unit-filter": { filt.unit = b.dataset.unit || ""; if(filt.unit){ tq = ""; } if($("#modalRoot").innerHTML) closeModal(); if(location.hash !== "#tasks") location.hash = "#tasks"; else render(); window.scrollTo({top:0}); break; }
     case "member-tasks": memberTasksModal(id); break;
     case "tile": tileModal(id); break;
     case "vd-toggle": { const vid = b.dataset.vid, d = document.getElementById("vd-"+vid); if(expandedVotes.has(vid)){ expandedVotes.delete(vid); d.classList.add("clamped"); b.textContent = "more..."; } else { expandedVotes.add(vid); d.classList.remove("clamped"); b.textContent = "less"; } break; }
@@ -1731,7 +1761,7 @@ document.addEventListener("click", async ev => {
     case "minutes-back": { const keep = mins; minutesModal(); $("#minText").value = keep.text; $("#minDate").value = keep.date; break; }
     case "create-from-minutes": {
       const chosen = mins.items.filter(x=>x.on && x.title.trim());
-      const writes = chosen.map(x => ({coll:"tasks", id:uid(), data:{title:x.title.trim(), ownerId:x.ownerId, status:x.status, due:x.due, category:x.category, notes:`From council minutes of ${fmt(mins.date)}:\n“${x.source}”`, created:today(), fromMinutes:mins.date}}));
+      const writes = chosen.map(x => ({coll:"tasks", id:uid(), data:{title:x.title.trim(), ownerId:x.ownerId, status:x.status, due:x.due, category:x.category, units:x.units||[], notes:`From council minutes of ${fmt(mins.date)}:\n“${x.source}”`, created:today(), fromMinutes:mins.date}}));
       if(await store.many(writes)){
         closeModal(); toast(`${writes.length} task${writes.length===1?"":"s"} created from the minutes`); location.hash = "tasks";
         logActivity({type:"task", text:`created ${writes.length} task${writes.length===1?"":"s"} from the minutes of ${fmt(mins.date)}`, forIds:[...new Set(writes.map(w=>w.data.ownerId).filter(x=>x && x!=="pm"))]});
@@ -1886,6 +1916,7 @@ document.addEventListener("click", async ev => {
       const f = $("#taskForm"); if(!f.reportValidity()) return;
       if(mf && mf.uploads.some(u=>!u.error)){ toast("Wait for uploads to finish"); return; }
       const d = formData(f); const prev = id ? clean(S.tasks.find(t=>t.id===id)) : {created:today()};
+      d.units = parseUnits(d.units);
       if(mf) d.files = mf.files;
       const tid = id || mf.taskId;
       if(await store.set("tasks", tid, {...prev, ...d})){
@@ -1949,6 +1980,7 @@ document.addEventListener("keydown", ev => {
   else if((ev.key==="Enter"||ev.key===" ") && ev.target.matches("[data-open]")){ ev.preventDefault(); openRecord(ev.target.dataset.open, ev.target.dataset.oid); }
 });
 document.addEventListener("input", ev => {
+  if(ev.target.id === "tSearch"){ const pos = ev.target.selectionStart; tq = ev.target.value; render(); const el = $("#tSearch"); if(el){ el.focus(); el.setSelectionRange(pos,pos); } return; }
   if(ev.target.id === "cSearch"){ const pos = ev.target.selectionStart; cfilt.q = ev.target.value; render(); const el = $("#cSearch"); if(el){ el.focus(); el.setSelectionRange(pos,pos); } return; }
   const i = ev.target.dataset && ev.target.dataset.rv; if(i === undefined || !mins) return;
   const k = ev.target.dataset.k; mins.items[+i][k] = k === "on" ? ev.target.checked : ev.target.value;
@@ -1966,6 +1998,7 @@ document.addEventListener("change", async ev => {
   if(id==="cStatusF"){ cfilt.status = ev.target.value; render(); return; }
   if(id==="fOwner") filt.owner = ev.target.value;
   else if(id==="fCat") filt.cat = ev.target.value;
+  else if(id==="fUnit") filt.unit = ev.target.value;
   else if(id==="fLayout") filt.layout = ev.target.value;
   else if(id==="fPm") filt.pmShow = ev.target.value;
   else return;
