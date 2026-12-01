@@ -896,7 +896,7 @@ function viewTasks(){
     <input id="tSearch" type="search" placeholder="Search tasks, notes or a unit #" value="${esc(tq)}" aria-label="Search tasks">
     <select id="fOwner" aria-label="Filter by owner"><option value="">Everyone</option><option value="none" ${filt.owner==="none"?"selected":""}>No owner</option><option value="pm" ${filt.owner==="pm"?"selected":""}>Property Manager</option>${S.members.map(m=>`<option value="${m.id}" ${filt.owner===m.id?"selected":""}>${esc(memberName(m.id))}</option>`).join("")}</select>
     <select id="fCat" aria-label="Filter by category"><option value="">All categories</option>${CATEGORIES.map(c=>`<option ${filt.cat===c?"selected":""}>${c}</option>`).join("")}</select>
-    <select id="fUnit" aria-label="Filter by unit"><option value="">All units</option>${units.map(u=>`<option value="${esc(u)}" ${filt.unit===u?"selected":""}>Unit ${esc(u)}</option>`).join("")}</select>
+    <select id="fUnit" aria-label="Filter by unit"><option value="">All units</option>${units.map(u=>`<option value="${esc(u)}" ${filt.unit===u?"selected":""}>${esc(u)}</option>`).join("")}</select>
     <select id="fLayout" aria-label="Layout"><option value="board" ${filt.layout==="board"?"selected":""}>Board</option><option value="list" ${filt.layout==="list"?"selected":""}>List</option></select>
   </div>`;
   let unitBox = "";
