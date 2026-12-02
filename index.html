@@ -712,7 +712,14 @@ function renderNotices(){
 
 /* ---------- routing ---------- */
 const VIEWS = ["overview","tasks","pm","votes","contractors","members"];
-const currentView = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "overview"; };
+const currentView = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : h.startsWith("task/") ? "tasks" : "overview"; };
+// Links in notification emails use #task/<id>: open that task once tasks have loaded.
+function openLinkedTask(){
+  const m = location.hash.match(/^#task\/([\w-]+)$/); if(!m || S.mode === "loading" || !(S.loaded && S.loaded.tasks)) return;
+  history.replaceState(null, "", "#tasks");
+  const t = S.tasks.find(x => x.id === m[1]);
+  if(t) setTimeout(() => taskModal(t), 0); else toast("That task no longer exists.");
+}
 window.addEventListener("hashchange", render);
 
 function render(){
@@ -728,6 +735,7 @@ function render(){
   if(S.mode === "loading"){ return; }
   const html = v==="tasks" ? viewTasks() : v==="pm" ? viewPM() : v==="votes" ? viewVotes() : v==="contractors" ? viewContractors() : v==="members" ? viewMembers() : viewOverview();
   $("#view").innerHTML = html;
+  openLinkedTask();
   if(mpOpen && $("#mpBody")) $("#mpBody").innerHTML = mpOpen();
   fitVoteDetails();
   sweepVotes(); maybeShowVoteSummary();
@@ -1047,6 +1055,7 @@ function memberModal(m){
     <label>Email (used to sign in)<input id="mEmail" type="email" name="email" required value="${esc(m.email)}" ${isOwnerMember(m)?'readonly title="The owner\'s sign-in email can only change by transferring ownership"':""}></label>
     <label>Phone<input id="mPhone" name="phone" value="${esc(m.phone)}"></label>
     <label>Term ends<input id="mTerm" type="date" name="termEnds" value="${esc(m.termEnds||"")}"></label>
+    <label class="check full"><input id="mEmailN" type="checkbox" ${m.emailOptOut?"":"checked"}> Email me when I'm assigned a task or tagged</label>
   </form>
   <p class="sub" style="margin-top:14px">${isNew?"Once added, they can sign in with this email using Google or a password.":""}</p>
   ${isOwnerMember(m) ? `<p class="sub" style="margin-top:6px"><b>${m.id===myMemberId()?"You're":"This is"} the owner.</b> ${m.id===myMemberId()?"Before you leave council, transfer ownership to another member.":"Only the owner can transfer ownership. They can't be marked as a former member until they do."}</p>`
@@ -1686,6 +1695,29 @@ function logActivity(ev){
   Object.keys(doc).forEach(k => doc[k] === undefined && delete doc[k]);
   store.set("activity", uid(), doc).catch(()=>{});
 }
+/* ---------- email notifications ----------
+   Writes one document per email to the "mail" collection. The Firebase "Trigger Email" extension sends it.
+   Rules only allow mail to an active council member, never to yourself. */
+const appLink = hashPart => location.origin + location.pathname + (hashPart ? "#" + hashPart : "");
+function emailMembers(ids, {subject, line, snippet, taskId, voteId}){
+  if(demo() || !fdb) return;
+  const myEmail = lc(me && me.email);
+  const link = taskId ? appLink("task/" + taskId) : voteId ? appLink("votes") : appLink("");
+  const from = memberName(myMemberId());
+  [...new Set(ids||[])].forEach(id => {
+    const m = member(id); if(!m || m.active === false || !m.email || m.emailOptOut) return;
+    const to = lc(m.email); if(!to || to === myEmail) return;
+    const first = esc((m.name||"").split(" ")[0] || "there");
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1b2522;max-width:560px">
+<p>Hi ${first},</p><p>${esc(from)} ${esc(line)}</p>${snippet ? `<blockquote style="margin:0 0 16px;padding:8px 12px;border-left:3px solid #1f5c50;background:#eef5f3;color:#33433f">${esc(snippet)}</blockquote>` : ""}
+<p><a href="${esc(link)}" style="display:inline-block;background:#1f5c50;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px">Open in Council Desk</a></p>
+<p style="font-size:12px;color:#6b7a76">Wedgewood Council Desk. To stop these emails, open Members, edit your name and untick "Email me".</p></div>`;
+    const text = `Hi ${(m.name||"").split(" ")[0] || "there"},\n\n${from} ${line}\n${snippet ? `\n"${snippet}"\n` : ""}\nOpen it: ${link}\n\nTo stop these emails, open Members, edit your name and untick "Email me".`;
+    fdb.collection("mail").add({to, byId: myMemberId(), at: nowIso(), kind: taskId ? "task" : voteId ? "vote" : "other", taskId: taskId || "",
+      message: {subject: ("[Council Desk] " + subject).slice(0, 190), text: text.slice(0, 4900), html: html.slice(0, 9900)}}).catch(e => console.warn("Email not queued", e));
+  });
+}
+const snipText = (x, n=200) => { x = String(x||"").replace(/\s+/g," ").trim(); return x.length > n ? x.slice(0, n-1) + "…" : x; };
 let reads = {read:{}, unread:{}, allReadBefore:""};
 function readsDocId(){ return demo() ? "preview" : lc(me && me.email); }
 function saveReads(){
@@ -1797,6 +1829,10 @@ document.addEventListener("click", async ev => {
       const writes = chosen.map(x => ({coll:"tasks", id:uid(), data:{title:x.title.trim(), ownerId:x.ownerId, status:x.status, due:x.due, category:x.category, units:x.units||[], notes:`From council minutes of ${fmt(mins.date)}:\n“${x.source}”`, created:today(), fromMinutes:mins.date}}));
       if(await store.many(writes)){
         closeModal(); toast(`${writes.length} task${writes.length===1?"":"s"} created from the minutes`); location.hash = "tasks";
+        { const byOwner = {}; writes.forEach(w => { const o = w.data.ownerId; if(o && o !== "pm") (byOwner[o] = byOwner[o] || []).push(w); });
+          Object.entries(byOwner).forEach(([o, ws]) => emailMembers([o], ws.length === 1
+            ? {subject:`New task for you: ${ws[0].data.title}`, line:`assigned you a task from the minutes of ${fmt(mins.date)}: "${ws[0].data.title}"${ws[0].data.due?` (due ${fmt(ws[0].data.due)})`:""}.`, taskId: ws[0].id}
+            : {subject:`${ws.length} new tasks for you from the minutes`, line:`assigned you ${ws.length} tasks from the minutes of ${fmt(mins.date)}:`, snippet: ws.map(w => "• " + w.data.title).join("  "), taskId: ""})); }
         logActivity({type:"task", text:`created ${writes.length} task${writes.length===1?"":"s"} from the minutes of ${fmt(mins.date)}`, forIds:[...new Set(writes.map(w=>w.data.ownerId).filter(x=>x && x!=="pm"))]});
       }
       break;
@@ -1855,6 +1891,7 @@ document.addEventListener("click", async ev => {
         const others = activeMembers().map(m=>m.id).filter(x=>x!==myMemberId());
         const tagged = extractMentions(doc.details).filter(x=>x!==myMemberId());
         logActivity({type:"vote", text:`opened a vote: "${doc.title}"`, voteId:vid, forIds:others, mentions: tagged.length ? tagged : undefined, textYou: tagged.length ? `tagged you in a vote: "${doc.title}"` : undefined});
+        if(tagged.length) emailMembers(tagged, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}".`, snippet: snipText(doc.details, 400), voteId: vid});
       }
       break;
     }
@@ -1906,6 +1943,7 @@ document.addEventListener("click", async ev => {
         const snip = text.length > 90 ? text.slice(0,90)+"…" : text; const title = t ? t.title : "a task";
         const tagged = extractMentions(text).filter(x => x !== myMemberId());
         logActivity({type:"comment", text:`${word} "${title}": ${snip}`, textYou: tagged.length ? `mentioned you on "${title}": ${snip}` : undefined, mentions: tagged.length ? tagged : undefined, taskId: mf.taskId, forIds: [...new Set([...(t && t.ownerId && t.ownerId!=="pm" ? [t.ownerId] : []), ...tagged])]});
+        if(tagged.length && t) emailMembers(tagged, {subject:`You were mentioned on: ${title}`, line:`mentioned you in a ${kind==="question"?"question":kind==="update"?"status update":"comment"} on "${title}".`, snippet: snipText(text, 400), taskId: t.id});
       }
       break;
     }
@@ -1955,13 +1993,14 @@ document.addEventListener("click", async ev => {
       if(await store.set("tasks", tid, {...prev, ...d})){
         mf = null; closeModal(); toast(id?"Task saved":"Task added");
         const owner = d.ownerId && d.ownerId !== "pm" ? d.ownerId : "";
-        if(!id) logActivity({type:"task", text:`added a task: "${d.title}"${d.ownerId?` for ${memberName(d.ownerId)}`:""}`, taskId:tid, forIds: owner ? [owner] : []});
+        const dueTxt = d.due ? ` (due ${fmt(d.due)})` : "";
+        if(!id){ logActivity({type:"task", text:`added a task: "${d.title}"${d.ownerId?` for ${memberName(d.ownerId)}`:""}`, taskId:tid, forIds: owner ? [owner] : []}); if(owner) emailMembers([owner], {subject:`New task for you: ${d.title}`, line:`assigned you a new task: "${d.title}"${dueTxt}.`, snippet: snipText(d.notes), taskId:tid}); }
         else {
-          if(prev.ownerId !== d.ownerId && d.ownerId) logActivity({type:"task", text:`assigned "${d.title}" to ${memberName(d.ownerId)}`, taskId:tid, forIds: owner ? [owner] : []});
+          if(prev.ownerId !== d.ownerId && d.ownerId){ logActivity({type:"task", text:`assigned "${d.title}" to ${memberName(d.ownerId)}`, taskId:tid, forIds: owner ? [owner] : []}); if(owner) emailMembers([owner], {subject:`Task assigned to you: ${d.title}`, line:`assigned you the task "${d.title}"${dueTxt}.`, snippet: snipText(d.notes), taskId:tid}); }
           if(prev.status !== d.status) logActivity({type:"task", text:`moved "${d.title}" to ${statusLabel(d.status)}`, taskId:tid});
         }
         const before = new Set(extractMentions(prev.notes)); const tagged = extractMentions(d.notes).filter(x => !before.has(x) && x !== myMemberId());
-        if(tagged.length) logActivity({type:"mention", text:`tagged ${mentionNames(tagged)} in "${d.title}"`, textYou:`tagged you in "${d.title}"`, mentions: tagged, taskId:tid, forIds: tagged});
+        if(tagged.length){ logActivity({type:"mention", text:`tagged ${mentionNames(tagged)} in "${d.title}"`, textYou:`tagged you in "${d.title}"`, mentions: tagged, taskId:tid, forIds: tagged}); emailMembers(tagged.filter(x => !(x===owner && (!id || prev.ownerId !== d.ownerId))), {subject:`You were tagged in: ${d.title}`, line:`tagged you in the task "${d.title}".`, snippet: snipText(d.notes), taskId:tid}); }
       }
       break;
     }
@@ -1976,6 +2015,7 @@ document.addEventListener("click", async ev => {
     case "save-member": {
       const f = $("#memberForm"); if(!f.reportValidity()) return;
       const d = formData(f); const prev = id ? clean(S.members.find(m=>m.id===id)) : {active:true};
+      d.emailOptOut = !$("#mEmailN").checked;
       const dupe = S.members.find(m => m.id !== id && lc(m.email) === lc(d.email));
       if(dupe){ toast(`${dupe.name} already uses that email.`); return; }
       if(id && lc(prev.email) === lc(me.email) && lc(d.email) !== lc(me.email)){ toast("You can't change your own sign-in email here. Ask another member to do it."); return; }
