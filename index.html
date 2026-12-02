@@ -82,6 +82,11 @@ button.danger{color:var(--late);border-color:var(--late)}
 .col h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:flex;justify-content:space-between}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px;margin-top:8px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
 .card:hover{border-color:var(--accent)}
+.board .card{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.board .card.dragging{opacity:.35}
+.col.drop-target{outline:2px dashed var(--accent);outline-offset:-2px;background:var(--accent-soft)}
+.drag-ghost{position:fixed;z-index:60;pointer-events:none;margin:0;box-shadow:0 12px 28px rgba(10,20,18,.28);transform:rotate(2deg);opacity:.95}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important}
 .card .t{font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .card .m{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
 .pm-card{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
@@ -907,8 +912,8 @@ function viewTasks(){
   let body;
   if(!S.tasks.length) body = `<div class="empty">No tasks yet. Use <b>New task</b> to add the first one, like "Get quotes for roof inspection".</div>`;
   else if(filt.layout==="list") body = `<div class="panel"><div class="list">${ts.map(taskRow).join("") || `<div class="empty">No tasks match these filters.</div>`}</div></div>`;
-  else body = `<div class="board">${STATUSES.map(([k,label]) => { const col = ts.filter(t=>(t.status||"todo")===k); return `<div class="col"><h3><span>${label}</span><span>${col.length}</span></h3>${col.map(t=>{const ds=dueState(t.due,t.status==="done");return `<div class="card ${isPmTask(t)?"pm-card-task":""}" ${ro()?"":`data-act="edit-task" data-id="${t.id}" role="button" tabindex="0"`}>${isPmTask(t)?'<span class="pm-tag">PM task</span>':""}<div class="t">${esc(t.title)}</div><div class="m"><span>${esc(memberName(t.ownerId))}</span><span class="date">${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${unitPills(t)}${t.category?`<span class="pill">${esc(t.category)}</span>`:""}${t.contractorId && contractor(t.contractorId)?`<span class="pill" title="Contractor">${esc(contractor(t.contractorId).company)}</span>`:""}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}${cmCount(t)}${exPill(t)}</div></div>`}).join("")}</div>`; }).join("")}</div>`;
-  return `<div class="section-head"><div><h2>Tasks</h2><p class="sub">Every council action item, who owns it, and when it's due.</p></div>${ro()?"":`<div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="import-minutes">Import minutes</button><button class="primary" data-act="new-task">New task</button></div>`}</div>${filters}${unitBox}${body}`;
+  else body = `<div class="board">${STATUSES.map(([k,label]) => { const col = ts.filter(t=>(t.status||"todo")===k); return `<div class="col" data-status="${k}"><h3><span>${label}</span><span>${col.length}</span></h3>${col.map(t=>{const ds=dueState(t.due,t.status==="done");return `<div class="card ${isPmTask(t)?"pm-card-task":""}" ${ro()?"":`data-act="edit-task" data-id="${t.id}" role="button" tabindex="0"`}>${isPmTask(t)?'<span class="pm-tag">PM task</span>':""}<div class="t">${esc(t.title)}</div><div class="m"><span>${esc(memberName(t.ownerId))}</span><span class="date">${fmt(t.due)}</span>${ds?`<span class="pill ${ds.cls}">${ds.text}</span>`:""}${unitPills(t)}${t.category?`<span class="pill">${esc(t.category)}</span>`:""}${t.contractorId && contractor(t.contractorId)?`<span class="pill" title="Contractor">${esc(contractor(t.contractorId).company)}</span>`:""}${(t.files||[]).length?`<span class="pill" title="Documents">${clip}${t.files.length}</span>`:""}${cmCount(t)}${exPill(t)}</div></div>`}).join("")}</div>`; }).join("")}</div>`;
+  return `<div class="section-head"><div><h2>Tasks</h2><p class="sub">Every council action item, who owns it, and when it's due.${ro()||filt.layout==="list"?"":` Drag a card to another column to change its status.`}</p></div>${ro()?"":`<div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="import-minutes">Import minutes</button><button class="primary" data-act="new-task">New task</button></div>`}</div>${filters}${unitBox}${body}`;
 }
 
 function viewPM(){
@@ -2014,6 +2019,61 @@ document.addEventListener("input", ev => {
   const k = ev.target.dataset.k; mins.items[+i][k] = k === "on" ? ev.target.checked : ev.target.value;
   if(k === "on"){ ev.target.closest(".rv").classList.toggle("off", !ev.target.checked); const n = mins.items.filter(x=>x.on).length; const btn = $('[data-act="create-from-minutes"]'); btn.textContent = `Create ${n} task${n===1?"":"s"}`; btn.disabled = !n; }
 });
+/* ---------- drag task cards between board columns ---------- */
+async function moveTask(t, st){
+  if(!t || t.status===st) return;
+  if(await store.set("tasks", t.id, {...clean(t), status:st})){ toast(`Moved to ${statusLabel(st)}`); logActivity({type:"task", text:`moved "${t.title}" to ${statusLabel(st)}`, taskId:t.id}); }
+}
+let drag = null, swallowClick = false;
+function dragEnd(drop){
+  if(!drag) return; const d = drag; drag = null; clearTimeout(d.timer);
+  if(d.on){
+    d.ghost.remove(); d.card.classList.remove("dragging"); document.body.classList.remove("is-dragging");
+    document.querySelectorAll(".col.drop-target").forEach(c=>c.classList.remove("drop-target"));
+    swallowClick = true; setTimeout(()=>{ swallowClick = false; }, 0);
+    if(drop && d.target) moveTask(S.tasks.find(t=>t.id===d.id), d.target);
+  }
+}
+function dragStart(){
+  const d = drag; if(!d || d.on) return; d.on = true;
+  const r = d.card.getBoundingClientRect(); d.dx = d.x - r.left; d.dy = d.y - r.top;
+  d.ghost = d.card.cloneNode(true); d.ghost.classList.add("drag-ghost"); d.ghost.style.width = r.width+"px";
+  d.ghost.removeAttribute("data-act"); document.body.appendChild(d.ghost);
+  d.card.classList.add("dragging"); document.body.classList.add("is-dragging"); dragMove(d.x, d.y);
+  if(navigator.vibrate && d.touch) try{ navigator.vibrate(15); }catch(e){}
+}
+function dragMove(x, y){
+  const d = drag; d.ghost.style.left = (x-d.dx)+"px"; d.ghost.style.top = (y-d.dy)+"px";
+  const col = document.elementFromPoint(x, y)?.closest(".board .col");
+  const st = col ? col.dataset.status : null; d.target = st;
+  document.querySelectorAll(".col.drop-target").forEach(c=>{ if(c!==col) c.classList.remove("drop-target"); });
+  if(col && st !== d.from) col.classList.add("drop-target");
+  const edge = 70; if(y < edge) window.scrollBy(0, -14); else if(y > innerHeight-edge) window.scrollBy(0, 14);
+}
+document.addEventListener("pointerdown", ev => {
+  if(ev.button !== 0 || ro()) return;
+  const card = ev.target.closest(".board .card[data-id]"); if(!card || ev.target.closest("button,a,select,input")) return;
+  const t = S.tasks.find(x=>x.id===card.dataset.id); if(!t) return;
+  drag = {id:t.id, from:t.status||"todo", card, x:ev.clientX, y:ev.clientY, touch: ev.pointerType!=="mouse", on:false};
+  if(drag.touch) drag.timer = setTimeout(dragStart, 350);
+});
+document.addEventListener("pointermove", ev => {
+  if(!drag) return;
+  if(!drag.on){
+    const far = Math.hypot(ev.clientX-drag.x, ev.clientY-drag.y);
+    if(drag.touch){ if(far > 10){ clearTimeout(drag.timer); drag = null; } return; }
+    if(far < 6) return; dragStart();
+  }
+  ev.preventDefault(); dragMove(ev.clientX, ev.clientY);
+});
+document.addEventListener("touchmove", ev => { if(drag && drag.on){ ev.preventDefault(); const tt = ev.touches[0]; if(tt) dragMove(tt.clientX, tt.clientY); } }, {passive:false});
+document.addEventListener("touchend", () => { if(drag && drag.on) dragEnd(true); });
+document.addEventListener("pointerup", () => dragEnd(true));
+document.addEventListener("pointercancel", () => { if(drag && drag.on && drag.touch) return; dragEnd(false); });
+document.addEventListener("keydown", ev => { if(ev.key==="Escape" && drag && drag.on){ drag.target = null; dragEnd(false); } });
+document.addEventListener("contextmenu", ev => { if(drag && drag.on) ev.preventDefault(); });
+document.addEventListener("click", ev => { if(swallowClick){ ev.stopPropagation(); ev.preventDefault(); swallowClick = false; } }, true);
+
 document.addEventListener("change", async ev => {
   if(ev.target.dataset && ev.target.dataset.qs){
     const t = S.tasks.find(x=>x.id===ev.target.dataset.qs); const st = ev.target.value; if(!t || t.status===st) return;
