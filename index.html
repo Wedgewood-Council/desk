@@ -166,6 +166,8 @@ pre.draft{white-space:pre-wrap;font-family:var(--body);background:var(--bg);bord
 .cm-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:2px;font-size:13px}
 .cm-head .meta{color:var(--muted);font-size:12px}
 .cm-acts{margin-left:auto;font-size:12px}
+.modal-title{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.modal-title h2{margin-right:auto}
 .rx-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
 .rx{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px;line-height:1;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}
 .rx span{font-size:12px;color:var(--muted)}
@@ -738,13 +740,16 @@ function renderNotices(){
 
 /* ---------- routing ---------- */
 const VIEWS = ["overview","tasks","pm","votes","contractors","docs","members"];
-const currentView = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : h.startsWith("task/") ? "tasks" : "overview"; };
+const currentView = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : h.startsWith("task/") ? (viewUnderModal || "tasks") : "overview"; };
+let viewUnderModal = ""; // the page shown behind an open task while the address bar shows #task/<id>
 // Links in notification emails use #task/<id>: open that task once tasks have loaded.
 function openLinkedTask(){
   const m = location.hash.match(/^#task\/([\w-]+)$/); if(!m || S.mode === "loading" || !(S.loaded && S.loaded.tasks)) return;
-  history.replaceState(null, "", "#tasks");
+  if(mf && mf.taskId === m[1] && $("#modalRoot").innerHTML) return; // already open
+  if(!viewUnderModal) viewUnderModal = "tasks";
   const t = S.tasks.find(x => x.id === m[1]);
-  if(t) setTimeout(() => taskModal(t), 0); else toast("That task no longer exists.");
+  if(t) setTimeout(() => { if(!(mf && mf.taskId === t.id)) taskModal(t); }, 0);
+  else { history.replaceState(null, "", "#" + viewUnderModal); viewUnderModal = ""; toast("That task doesn't exist anymore. It may have been deleted."); }
 }
 window.addEventListener("hashchange", render);
 
@@ -995,12 +1000,15 @@ function viewMembers(){
 /* ---------- modals ---------- */
 function openModal(html, onMount){
   mpOpen = null;
+  if(location.hash.startsWith("#task/")) history.replaceState(null, "", "#" + (viewUnderModal || "tasks"));
   $("#modalRoot").innerHTML = `<div class="scrim" data-scrim><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
   const first = $("#modalRoot input, #modalRoot select, #modalRoot textarea"); if(first) first.focus();
   onMount && onMount($("#modalRoot .modal"));
 }
 const closeModal = () => {
   if(mf && mf.isNew && mf.files.length){ mf.files.forEach(f => files.remove(f).catch(()=>{})); }
+  if(location.hash.startsWith("#task/")) history.replaceState(null, "", "#" + (viewUnderModal || "tasks"));
+  viewUnderModal = "";
   mf = null; cm = null; mpOpen = null; reactPickFor = ""; reactMoreFor = ""; if(pickerEl) pickerEl.remove(); $("#modalRoot").innerHTML = "";
 };
 const opts = (list, val) => list.map(([v,l])=>`<option value="${esc(v)}" ${v===val?"selected":""}>${esc(l)}</option>`).join("");
@@ -1016,7 +1024,8 @@ function taskModal(t, prefill){
   const isNew = !t; t = t || {status:"todo", due:addDays(today(),14), ownerId:"", category:"", ...(prefill||{})};
   const related = isNew ? [] : S.contacts.filter(c=>c.taskId===t.id);
   mf = {coll:"tasks", taskId: isNew ? uid() : t.id, isNew, files: (t.files||[]).map(f=>({...f})), uploads: [], units: taskUnits(t).slice()};
-  openModal(`<h2>${isNew?"New task":"Edit task"}</h2>
+  if(!isNew && !location.hash.startsWith("#task/")) viewUnderModal = currentView();
+  openModal(`<div class="modal-title"><h2>${isNew?"New task":"Edit task"}</h2>${isNew?"":`<button type="button" class="small" data-act="copy-task-link" data-id="${t.id}" title="Copy a link that opens this task">Copy link</button>`}</div>
   <form class="form" id="taskForm">
     <label class="full">What needs doing<input id="tTitle" name="title" required value="${esc(t.title)}" placeholder="e.g. Get quotes for roof inspection"></label>
     <label>Owner<select id="tOwner" name="ownerId">${memberOpts(t.ownerId, "Unassigned", true)}</select></label>
@@ -1031,6 +1040,7 @@ function taskModal(t, prefill){
     ${commentSection()}
   </form>
   <div class="modal-acts"><div>${isNew?"":deleteControl("tasks", t.id)}</div><div><button type="button" data-act="close">Cancel</button><button type="button" class="primary" data-act="save-task" data-id="${isNew?"":t.id}">Save</button></div></div>`, m => { renderFileList(); wireFileDrop(m); renderComments(); wireMentions(m); renderUnitChips(); wireUnitInput(m); });
+  if(!isNew) history.replaceState(null, "", "#task/" + t.id);
 }
 function renderUnitChips(){
   const el = $("#unitChipList"); if(!el || !mf) return;
@@ -2070,6 +2080,13 @@ document.addEventListener("click", async ev => {
     case "react": toggleReaction(b.dataset.cid, b.dataset.emoji); break;
     case "react-pick": reactMoreFor = ""; reactPickFor = reactPickFor===b.dataset.cid ? "" : b.dataset.cid; renderComments(); break;
     case "react-more": openMorePicker(b.dataset.cid); break;
+    case "copy-task-link": { const link = appLink("task/" + b.dataset.id);
+      let ok = false;
+      try { await navigator.clipboard.writeText(link); ok = true; } catch(e){}
+      if(!ok){ const ta = document.createElement("textarea"); ta.value = link; ta.setAttribute("readonly",""); ta.style.cssText = "position:fixed;opacity:0;top:0;left:0"; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand("copy"); } catch(e){} ta.remove(); }
+      if(ok) toast("Link copied. Paste it into an email and it opens this task.");
+      else window.prompt("Copy this link:", link);
+      break; }
     case "react-more-close": reactMoreFor = ""; if(pickerEl) pickerEl.remove(); renderComments(); break;
     case "rmcomment": if(await store.del("comments", b.dataset.cid)){ renderComments(); toast("Comment deleted"); } break;
     case "notif-filter": bellFilter = b.dataset.f; renderBell(); break;
