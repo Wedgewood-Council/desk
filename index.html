@@ -117,6 +117,12 @@ pre.draft{white-space:pre-wrap;font-family:var(--body);background:var(--bg);bord
 .attach.drag{border-color:var(--accent);background:var(--accent-soft)}
 .attach-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .btn.small{padding:4px 10px;font-size:13px;color:var(--fg);display:inline-block}
+.doc-list{display:flex;flex-direction:column}
+.doc-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.doc-row:first-child{border-top:none;padding-top:0}
+.doc-row .fmain{display:flex;flex-direction:column;gap:4px;min-width:0}
+.doc-row .fmain>a,.doc-row .fmain>span:first-child{overflow-wrap:anywhere;font-weight:600}
+.doc-row .meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px;color:var(--muted)}
 .frow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:14px}
 .frow .fmain{display:flex;flex-direction:column;min-width:0}
 .frow .fmain a{color:var(--accent);overflow-wrap:anywhere}
@@ -160,6 +166,23 @@ pre.draft{white-space:pre-wrap;font-family:var(--body);background:var(--bg);bord
 .cm-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:2px;font-size:13px}
 .cm-head .meta{color:var(--muted);font-size:12px}
 .cm-acts{margin-left:auto;font-size:12px}
+.rx-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.rx{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px;line-height:1;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}
+.rx span{font-size:12px;color:var(--muted)}
+.rx.mine{border-color:var(--accent);background:var(--accent-soft)}
+.rx.mine span{color:var(--accent);font-weight:600}
+.rx:hover,.rx:focus-visible{border-color:var(--accent)}
+.rx-add{color:var(--muted);padding:3px 7px}
+.rx-add span{font-size:11px}
+.rx-pick{display:inline-flex;gap:2px;padding:2px 4px;border:1px solid var(--line);border-radius:999px;background:var(--surface);box-shadow:0 4px 14px rgba(10,20,18,.12)}
+.rx-pick button{font-size:17px;line-height:1;border:none;background:none;padding:4px 5px;border-radius:999px;cursor:pointer}
+.rx-pick button:hover,.rx-pick button:focus-visible{background:var(--accent-soft)}
+.rx-pick .rx-morebtn{font-size:15px;color:var(--muted);font-weight:700;padding:4px 7px}
+.rx-more-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:13px;color:var(--muted);margin-bottom:6px}
+.rx-more-head i{color:var(--fg)}
+.rx-more-slot{min-height:60px}
+.rx-more-slot emoji-picker{width:100%;height:330px;--border-radius:8px;--border-color:var(--line);--num-columns:8}
+@media (max-width:520px){.rx-more-slot emoji-picker{--num-columns:7;--emoji-size:1.3rem}}
 .cm-body{white-space:pre-wrap;overflow-wrap:anywhere}
 .composer{display:flex;flex-direction:column;gap:6px}
 .composer textarea{min-height:60px}
@@ -330,6 +353,7 @@ a.btn{text-decoration:none}
       <a href="#pm" data-view="pm">Property Manager Log</a>
       <a href="#votes" data-view="votes">Votes</a>
       <a href="#contractors" data-view="contractors">Contractors &amp; Quotes</a>
+      <a href="#docs" data-view="docs">Documents</a>
       <a href="#members" data-view="members">Members</a>
     </nav>
   </div>
@@ -352,7 +376,7 @@ const STATUSES = [["todo","To do"],["doing","In progress"],["waiting","Waiting o
 const CATEGORIES = ["Maintenance","Repairs","Landscaping","Finance","Insurance","Bylaws","AGM / meetings","Other"];
 const ROLES = ["President","Vice President","Treasurer","Secretary","Member"];
 const roleName = r => r === "Member at large" ? "Member" : (r || "");
-const S = { contractors:[], ownerEmail:"", votes:[], ballots:[], members:[], tasks:[], contacts:[], comments:[], activity:[], pm:{}, mode:"loading", readOnly:false, loaded:{} };
+const S = { contractors:[], ownerEmail:"", votes:[], ballots:[], members:[], tasks:[], contacts:[], comments:[], reactions:[], activity:[], pm:{}, mode:"loading", readOnly:false, loaded:{} };
 let db = null;
 
 /* ---------- helpers ---------- */
@@ -500,9 +524,9 @@ function demoData(){
   const hrs = h => new Date(Date.now() - h*3600000).toISOString();
   return {
     contractors:[
-      {id:"ct1",company:"Coastal Gates Ltd.",trade:"Gates & doors",status:"quoting",phone:"604-555-0177",email:"service@coastalgates.example",website:"",insuranceExpires:addDays(t,140),wsbc:true,notes:"Lowest of three quotes for the gate motor. Can start Dec 8.",contacts:[{name:"Dana Ruiz",role:"Estimator",phone:"604-555-0178",email:"dana@coastalgates.example"}],quotes:[{id:"q1",date:addDays(t,-5),amount:4200,description:"Replace parkade gate motor and controller",status:"pending",taskId:"t1",fileId:""}],files:[],createdAt:addDays(t,-20),example:true},
+      {id:"ct1",company:"Coastal Gates Ltd.",trade:"Gates & doors",status:"quoting",phone:"604-555-0177",email:"service@coastalgates.example",website:"",insuranceExpires:addDays(t,140),wsbc:true,notes:"Lowest of three quotes for the gate motor. Can start Dec 8.",contacts:[{name:"Dana Ruiz",role:"Estimator",phone:"604-555-0178",email:"dana@coastalgates.example"}],quotes:[{id:"q1",date:addDays(t,-5),amount:4200,description:"Replace parkade gate motor and controller",status:"pending",taskId:"t1",fileId:"df1"}],files:[{id:"df1",name:"Coastal Gates quote 2291.pdf",size:182000,type:"application/pdf",label:"Quote",addedBy:"m1",addedAt:addDays(t,-5),url:"",path:""},{id:"df2",name:"Coastal Gates insurance certificate.pdf",size:96000,type:"application/pdf",label:"Other",addedBy:"m3",addedAt:addDays(t,-19),url:"",path:""}],createdAt:addDays(t,-20),example:true},
       {id:"ct2",company:"Metro Door Services",trade:"Gates & doors",status:"quoting",phone:"604-555-0123",email:"quotes@metrodoor.example",website:"",insuranceExpires:"",wsbc:false,notes:"",contacts:[{name:"Lee Park",role:"Sales",phone:"",email:"lee@metrodoor.example"}],quotes:[{id:"q2",date:addDays(t,-8),amount:4950,description:"Gate motor replacement, 2-year warranty",status:"pending",taskId:"t1",fileId:""}],files:[],createdAt:addDays(t,-18),example:true},
-      {id:"ct3",company:"Evergreen Grounds",trade:"Landscaping",status:"preferred",phone:"604-555-0190",email:"office@evergreen.example",website:"",insuranceExpires:addDays(t,25),wsbc:true,notes:"Our landscaper since 2023. Reliable, responsive.",contacts:[{name:"Sam Whitford",role:"Owner",phone:"604-555-0191",email:""},{name:"Office",role:"Scheduling",phone:"604-555-0190",email:"office@evergreen.example"}],quotes:[{id:"q3",date:addDays(t,-200),amount:9600,description:"2026 annual grounds maintenance contract",status:"accepted",taskId:"",fileId:""}],files:[],createdAt:addDays(t,-400),example:true},
+      {id:"ct3",company:"Evergreen Grounds",trade:"Landscaping",status:"preferred",phone:"604-555-0190",email:"office@evergreen.example",website:"",insuranceExpires:addDays(t,25),wsbc:true,notes:"Our landscaper since 2023. Reliable, responsive.",contacts:[{name:"Sam Whitford",role:"Owner",phone:"604-555-0191",email:""},{name:"Office",role:"Scheduling",phone:"604-555-0190",email:"office@evergreen.example"}],quotes:[{id:"q3",date:addDays(t,-200),amount:9600,description:"2026 annual grounds maintenance contract",status:"accepted",taskId:"",fileId:""}],files:[{id:"df3",name:"Evergreen 2026 maintenance contract.pdf",size:420000,type:"application/pdf",label:"Contract",addedBy:"m2",addedAt:addDays(t,-200),url:"",path:""}],createdAt:addDays(t,-400),example:true},
     ],
     votes:[
       {id:"vo1",title:"Approve Coastal Gates quote of $4,200 for parkade gate motor replacement",details:"Three quotes received (see the parkade gate task). Coastal Gates is lowest and can start Dec 8. Paid from the contingency reserve fund.",kind:"motion",options:[],status:"open",createdBy:"m3",createdAt:hrs(22),taskId:"t1",example:true},
@@ -517,6 +541,7 @@ function demoData(){
       {id:"vo2_m3",voteId:"vo2",memberId:"m3",choice:"Thu Feb 25",at:hrs(24*9)},
       {id:"vo2_m4",voteId:"vo2",memberId:"m4",choice:"Wed Feb 24",at:hrs(24*8)},
     ],
+    reactions:[{id:"k1_m3",commentId:"k1",memberId:"m3",emojis:["👍"]},{id:"k1_m1",commentId:"k1",memberId:"m1",emojis:["👍","👀"]}],
     comments:[
       {id:"k1",taskId:"t1",byId:"m2",kind:"question",text:"Do we know if the gate motor is still under warranty? Might save us the third quote.",at:hrs(26)},
       {id:"k2",taskId:"t1",byId:"m3",kind:"update",text:"@Alex Chen PM says warranty expired in 2024. Third quote should arrive next week, can you review it then?",at:hrs(5)},
@@ -535,7 +560,7 @@ function demoData(){
       {id:"t1",contractorId:"ct1",title:"Get quotes for parkade gate repair",ownerId:"m1",status:"waiting",due:addDays(t,-3),category:"Repairs",notes:"PM to collect 3 quotes.",created:addDays(t,-20),example:true},
       {id:"t2",title:"Review draft 2027 operating budget",ownerId:"m2",status:"doing",due:addDays(t,5),category:"Finance",notes:"",created:addDays(t,-10),example:true},
       {id:"t3",title:"Circulate October council minutes",ownerId:"m3",status:"todo",due:addDays(t,2),category:"AGM / meetings",notes:"",created:addDays(t,-6),example:true},
-      {id:"t4",title:"Fall gutter cleaning",ownerId:"m4",status:"done",due:addDays(t,-12),category:"Maintenance",notes:"Completed by contractor.",created:addDays(t,-40),example:true},
+      {id:"t4",title:"Fall gutter cleaning",ownerId:"m4",status:"done",due:addDays(t,-12),category:"Maintenance",notes:"Completed by contractor.",files:[{id:"df4",name:"Gutter cleaning invoice.pdf",size:64000,type:"application/pdf",label:"Invoice",addedBy:"m4",addedAt:addDays(t,-11),url:"",path:""},{id:"df5",name:"Gutters after cleaning.jpg",size:2300000,type:"image/jpeg",label:"Photo",addedBy:"m4",addedAt:addDays(t,-11),url:"",path:""}],created:addDays(t,-40),example:true},
       {id:"t6",title:"Book annual fire alarm and extinguisher inspection",ownerId:"pm",status:"doing",due:addDays(t,9),category:"Maintenance",notes:"PM booking with the usual fire safety contractor. Needs access to every unit.",created:addDays(t,-8),example:true},
       {id:"t5",title:"Update pet bylaw wording for AGM",ownerId:"",status:"todo",due:addDays(t,21),category:"Bylaws",notes:"",created:addDays(t,-2),example:true},
       {id:"t7",title:"Investigate skylight leak",ownerId:"pm",status:"waiting",due:addDays(t,5),category:"Repairs",units:["204"],notes:"Owner reports water staining around the skylight after heavy rain.",created:addDays(t,-6),example:true},
@@ -684,6 +709,7 @@ function startApp(){
   unsubs.push(fdb.collection("contractors").onSnapshot(snap => { S.contractors = snap.docs.map(d=>({...d.data(), id:d.id})); render(); }, err => console.error(err)));
   unsubs.push(fdb.collection("votes").onSnapshot(snap => { S.votes = snap.docs.map(d=>({...d.data(), id:d.id})); render(); }, err => console.error(err)));
   unsubs.push(fdb.collection("ballots").onSnapshot(snap => { S.ballots = snap.docs.map(d=>({...d.data(), id:d.id})); render(); }, err => console.error(err)));
+  unsubs.push(fdb.collection("reactions").onSnapshot(snap => { S.reactions = snap.docs.map(d=>({...d.data(), id:d.id})); renderComments(); }, err => console.error(err)));
   unsubs.push(fdb.collection("comments").onSnapshot(snap => { S.comments = snap.docs.map(d=>({...d.data(), id:d.id})); render(); }, err => console.error(err)));
   unsubs.push(fdb.collection("activity").orderBy("at","desc").limit(150).onSnapshot(snap => { S.activity = snap.docs.map(d=>({...d.data(), id:d.id})); render(); }, err => console.error(err)));
   unsubs.push(fdb.collection("notif").doc(readsDocId()).onSnapshot(d => { const x = d.exists ? d.data() : {}; reads = {read:x.read||{}, unread:x.unread||{}, allReadBefore:x.allReadBefore||"", votesSeen:x.votesSeen||{}}; readsLoaded = true; renderBell(); maybeShowVoteSummary(); }, err => console.error(err)));
@@ -711,7 +737,7 @@ function renderNotices(){
 }
 
 /* ---------- routing ---------- */
-const VIEWS = ["overview","tasks","pm","votes","contractors","members"];
+const VIEWS = ["overview","tasks","pm","votes","contractors","docs","members"];
 const currentView = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : h.startsWith("task/") ? "tasks" : "overview"; };
 // Links in notification emails use #task/<id>: open that task once tasks have loaded.
 function openLinkedTask(){
@@ -733,7 +759,7 @@ function render(){
   renderNotices();
   $("#quickAdd").hidden = S.readOnly;
   if(S.mode === "loading"){ return; }
-  const html = v==="tasks" ? viewTasks() : v==="pm" ? viewPM() : v==="votes" ? viewVotes() : v==="contractors" ? viewContractors() : v==="members" ? viewMembers() : viewOverview();
+  const html = v==="tasks" ? viewTasks() : v==="pm" ? viewPM() : v==="votes" ? viewVotes() : v==="contractors" ? viewContractors() : v==="docs" ? viewDocs() : v==="members" ? viewMembers() : viewOverview();
   $("#view").innerHTML = html;
   openLinkedTask();
   if(mpOpen && $("#mpBody")) $("#mpBody").innerHTML = mpOpen();
@@ -975,7 +1001,7 @@ function openModal(html, onMount){
 }
 const closeModal = () => {
   if(mf && mf.isNew && mf.files.length){ mf.files.forEach(f => files.remove(f).catch(()=>{})); }
-  mf = null; cm = null; mpOpen = null; $("#modalRoot").innerHTML = "";
+  mf = null; cm = null; mpOpen = null; reactPickFor = ""; reactMoreFor = ""; if(pickerEl) pickerEl.remove(); $("#modalRoot").innerHTML = "";
 };
 const opts = (list, val) => list.map(([v,l])=>`<option value="${esc(v)}" ${v===val?"selected":""}>${esc(l)}</option>`).join("");
 const memberOpts = (val, blank="Unassigned", pm=false) => `<option value="">${blank}</option>` + (pm ? `<option value="pm" ${val==="pm"?"selected":""}>Property Manager</option>` : "") + opts(activeMembers().map(m=>[m.id,m.name]).concat(val && member(val)?.active===false ? [[val, memberName(val)]] : []), val);
@@ -1573,6 +1599,40 @@ let cm = null; // contractor modal state {contacts:[], quotes:[]}
 const telLink = (n, label) => demo() ? `<span class="v">${esc(label||n)}</span>` : `<a class="v" href="tel:${esc(String(n).replace(/[^\d+]/g,""))}">${esc(label||n)}</a>`;
 const mailLink = e => demo() ? `<span class="v">${esc(e)}</span>` : `<a class="v" href="mailto:${esc(e)}">${esc(e)}</a>`;
 
+/* ---------- Documents: every file from every task and contractor ---------- */
+let dfilt = {q:"", label:"", src:""};
+function allDocs(){
+  const out = [];
+  S.tasks.forEach(t => (t.files||[]).forEach(f => out.push({f, src:"task", id:t.id, title:t.title, act:"edit-task"})));
+  S.contractors.forEach(c => (c.files||[]).forEach(f => {
+    const q = (c.quotes||[]).find(x => x.fileId === f.id);
+    out.push({f, src:"contractor", id:c.id, title:c.company, act:"edit-contractor", quote:q});
+  }));
+  return out.sort((a,b) => (b.f.addedAt||"").localeCompare(a.f.addedAt||"") || a.f.name.localeCompare(b.f.name));
+}
+function viewDocs(){
+  const all = allDocs(); const q = dfilt.q.trim().toLowerCase();
+  let list = all;
+  if(dfilt.src) list = list.filter(d => d.src === dfilt.src);
+  if(dfilt.label) list = list.filter(d => (d.quote ? "Quote" : d.f.label) === dfilt.label);
+  if(q) list = list.filter(d => { const hay = [d.f.name, d.title, d.quote ? "Quote" : d.f.label, memberName(d.f.addedBy), d.quote && d.quote.description].join(" ").toLowerCase(); return q.split(/\s+/).every(w => hay.includes(w)); });
+  const money = n => n === "" || n == null ? "" : "$" + Number(n).toLocaleString("en-CA", {maximumFractionDigits:2});
+  const row = d => { const f = d.f; const label = d.quote ? "Quote" : (f.label || "Other");
+    return `<div class="doc-row">
+      <span class="ficon">${fileIcon(f)}</span>
+      <div class="fmain">${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : `<span>${esc(f.name)}</span>`}
+        <span class="meta"><span class="pill">${esc(label)}</span>${d.quote ? `<span>${esc([money(d.quote.amount), d.quote.description].filter(Boolean).join(" · "))}</span>` : ""}<span>${d.src==="task"?"Task":"Contractor"}: <button type="button" class="link" data-act="${d.act}" data-id="${d.id}" title="Open where this file lives">${esc(d.title)}</button></span><span>${esc(memberName(f.addedBy))}</span><span class="date">${fmt(f.addedAt)}</span>${f.size?`<span>${fmtSize(f.size)}</span>`:""}</span></div>
+    </div>`; };
+  const filters = `<div class="filters" data-filter-root>
+    <input id="dSearch" type="search" placeholder="Search file name, task or contractor" value="${esc(dfilt.q)}" aria-label="Search documents">
+    <select id="dSrc" aria-label="Where the file lives"><option value="">Tasks and contractors</option>${opts([["task","Tasks only"],["contractor","Contractors only"]], dfilt.src)}</select>
+    <select id="dLabel" aria-label="Document type"><option value="">All types</option>${opts(FILE_LABELS.map(x=>[x,x]), dfilt.label)}</select>
+  </div>`;
+  const body = !all.length ? `<div class="empty">No documents yet. Files you attach to a task, a contractor or a quote will all show up here.</div>`
+    : `<p class="sub" style="margin:0 0 10px">${list.length === all.length ? `${all.length} document${all.length===1?"":"s"}` : `${list.length} of ${all.length} documents`}</p><div class="panel"><div class="doc-list">${list.map(row).join("") || `<div class="empty">No documents match these filters.</div>`}</div></div>`;
+  return `<div class="section-head"><div><h2>Documents</h2><p class="sub">Every file attached to a task, contractor or quote, in one place. To add a file, open the task or contractor it belongs to.</p></div></div>${filters}${body}`;
+}
+
 function viewContractors(){
   const q = cfilt.q.trim().toLowerCase();
   let list = S.contractors.slice().sort((a,b)=>a.company.localeCompare(b.company));
@@ -1677,17 +1737,76 @@ const commentSection = () => `<div class="full discuss">
       <div class="composer-row"><select id="cmKind" aria-label="Type of comment">${opts(COMMENT_KINDS,"comment")}</select><button type="button" class="primary small" data-act="post-comment">Post</button></div>
     </div>`}
     <div id="commentList" class="comments"></div>
+    <div id="rxMore" hidden></div>
   </div>`;
 function renderComments(){
-  const el = $("#commentList"); if(!el || !mf || mf.isNew) return;
+  const el = $("#commentList"); if(!el || !mf || mf.isNew) return; keepTop = el.scrollTop;
+  if(pickerEl && pickerEl.parentNode) pickerEl.remove();
   const list = taskComments(mf.taskId); const mine = myMemberId();
   el.innerHTML = list.length ? list.map(c => `<div class="cm">
       <div class="cm-head"><b>${esc(c.byId===mine?"You":memberName(c.byId))}</b>${c.kind!=="comment"?`<span class="pill ${c.kind==="question"?"soon":"acc"}">${c.kind==="question"?"Question":"Status update"}</span>`:""}<span class="meta" title="${esc(new Date(c.at).toLocaleString())}">${ago(c.at)}${c.edited?" · edited":""}</span>
         ${c.byId===mine ? `<span class="cm-acts"><button type="button" class="link" data-act="ask-rmcomment">Delete</button><span data-confirm hidden><button type="button" class="link" style="color:var(--late)" data-act="rmcomment" data-cid="${c.id}">Delete comment</button> · <button type="button" class="link" data-act="cancel-delete">Keep</button></span></span>` : ""}</div>
-      <div class="cm-body">${renderMentions(c.text)}</div></div>`).join("")
+      <div class="cm-body">${renderMentions(c.text)}</div>${reactionBar(c)}</div>`).join("")
     : `<p class="sub" style="margin:0;font-size:13px">No comments yet.</p>`;
-  el.scrollTop = 0;
+  const key = list.map(c=>c.id).join(",");
+  if(el.dataset.key !== key){ el.scrollTop = 0; el.dataset.key = key; } else el.scrollTop = keepTop;
+  renderMoreSlot();
 }
+/* Emoji reactions on comments: one "reactions" doc per member per comment, id = commentId_memberId. */
+const REACTIONS = ["👍","✅","❤️","😂","👀","🙏"];
+const isEmoji = e => typeof e === "string" && e.length > 0 && e.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3/u.test(e) && !/[<>&"'\w]/.test(e.replace(/[#*0-9]\uFE0F?\u20E3/gu,""));
+let reactPickFor = "", reactMoreFor = "", pickerEl = null, pickerLoad = null;
+const EMOJI_PICKER_URL = "https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js";
+function loadPicker(){ if(!pickerLoad) pickerLoad = import(EMOJI_PICKER_URL).catch(e => { pickerLoad = null; throw e; }); return pickerLoad; }
+function getPickerEl(){
+  if(!pickerEl){
+    pickerEl = document.createElement("emoji-picker");
+    pickerEl.addEventListener("emoji-click", e => { const u = e.detail && e.detail.unicode; const cid = reactMoreFor; reactMoreFor = ""; if(u && cid) toggleReaction(cid, u); else renderComments(); });
+  }
+  const dark = document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  pickerEl.classList.toggle("dark", dark); pickerEl.classList.toggle("light", !dark);
+  return pickerEl;
+}
+function renderMoreSlot(){
+  const box = $("#rxMore"); if(!box) return;
+  const c = reactMoreFor && S.comments.find(x=>x.id===reactMoreFor);
+  if(!c){ box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="rx-more-head"><span>React to ${esc(c.byId===myMemberId()?"your":memberName(c.byId)+"'s")} comment: <i>${esc(snipText(c.text, 60))}</i></span><button type="button" class="link" data-act="react-more-close">Close</button></div><div class="rx-more-slot"></div>`;
+  if(pickerEl && customElements.get("emoji-picker")) box.querySelector(".rx-more-slot").appendChild(pickerEl);
+}
+async function openMorePicker(cid){
+  reactPickFor = ""; reactMoreFor = reactMoreFor === cid ? "" : cid; renderComments();
+  if(!reactMoreFor) return;
+  try { await loadPicker(); } catch(e){ reactMoreFor = ""; renderComments(); toast("Couldn't load the full emoji list. Check your connection and try again."); return; }
+  if(reactMoreFor !== cid) return;
+  renderMoreSlot(); const slot = document.querySelector("#rxMore .rx-more-slot"); if(slot){ slot.appendChild(getPickerEl()); slot.scrollIntoView({block:"nearest", behavior:"smooth"}); setTimeout(()=>pickerEl.shadowRoot?.querySelector("input")?.focus(), 60); }
+}
+function reactionBar(c){
+  const mine = myMemberId(); const rs = S.reactions.filter(r=>r.commentId===c.id);
+  const used = [...new Set(rs.flatMap(r=>(r.emojis||[]).filter(isEmoji)))];
+  const order = REACTIONS.filter(e=>used.includes(e)).concat(used.filter(e=>!REACTIONS.includes(e)));
+  const chips = order.map(e => { const who = rs.filter(r=>(r.emojis||[]).includes(e)).map(r=>r.memberId); if(!who.length) return "";
+    const me = who.includes(mine); const names = who.map(id => id===mine ? "You" : memberName(id)).join(", ");
+    return `<button type="button" class="rx${me?" mine":""}" ${ro()?"disabled":""} data-act="react" data-cid="${c.id}" data-emoji="${e}" title="${esc(names)}" aria-label="${e} ${who.length}: ${esc(names)}${me?". Click to remove yours":""}" aria-pressed="${me}">${e} <span>${who.length}</span></button>`; }).join("");
+  const pick = reactPickFor===c.id ? `<span class="rx-pick" role="group" aria-label="Add a reaction">${REACTIONS.map(e=>`<button type="button" data-act="react" data-cid="${c.id}" data-emoji="${e}" aria-label="React with ${e}">${e}</button>`).join("")}<button type="button" class="rx-morebtn" data-act="react-more" data-cid="${c.id}" aria-label="More emojis" title="More emojis">⋯</button></span>` : "";
+
+  return (chips || !ro()) ? `<div class="rx-bar">${chips}${ro()?"":`<button type="button" class="rx rx-add" data-act="react-pick" data-cid="${c.id}" aria-label="Add a reaction" aria-expanded="${reactPickFor===c.id || reactMoreFor===c.id}" title="Add a reaction">☺<span aria-hidden="true">+</span></button>`}${pick}</div>` : "";
+}
+async function toggleReaction(cid, emoji){
+  const mine = myMemberId(); if(!mine || !isEmoji(emoji)) return;
+  const id = `${cid}_${mine}`; const cur = S.reactions.find(r=>r.id===id); const list = cur ? (cur.emojis||[]).slice() : [];
+  let next = list.includes(emoji) ? list.filter(e=>e!==emoji) : list.concat(emoji);
+  if(next.length > 20){ toast("That's the limit of 20 reactions on one comment."); return; }
+  reactPickFor = "";
+  const el = $("#commentList"); const top = el ? el.scrollTop : 0;
+  // optimistic update so the chip responds immediately
+  S.reactions = S.reactions.filter(r=>r.id!==id).concat(next.length ? [{id, commentId:cid, memberId:mine, emojis:next}] : []);
+  keepTop = top; renderComments();
+  if(next.length) await store.set("reactions", id, {commentId:cid, memberId:mine, emojis:next});
+  else await store.del("reactions", id);
+}
+let keepTop = 0;
 
 /* ---------- activity feed and notifications ---------- */
 function logActivity(ev){
@@ -1948,6 +2067,10 @@ document.addEventListener("click", async ev => {
       break;
     }
     case "ask-rmcomment": b.hidden = true; b.nextElementSibling.hidden = false; break;
+    case "react": toggleReaction(b.dataset.cid, b.dataset.emoji); break;
+    case "react-pick": reactMoreFor = ""; reactPickFor = reactPickFor===b.dataset.cid ? "" : b.dataset.cid; renderComments(); break;
+    case "react-more": openMorePicker(b.dataset.cid); break;
+    case "react-more-close": reactMoreFor = ""; if(pickerEl) pickerEl.remove(); renderComments(); break;
     case "rmcomment": if(await store.del("comments", b.dataset.cid)){ renderComments(); toast("Comment deleted"); } break;
     case "notif-filter": bellFilter = b.dataset.f; renderBell(); break;
     case "notif-all-read": { const latest = buildNotifications().reduce((m,n)=> n.at > m ? n.at : m, nowIso()); reads = {read:{}, unread:{}, allReadBefore: latest, votesSeen: reads.votesSeen||{}}; saveReads(); break; }
@@ -2048,11 +2171,13 @@ window.addEventListener("resize", () => fitVoteDetails());
 document.addEventListener("toggle", ev => { if(ev.target.id === "doneVotes"){ showDoneVotes = ev.target.open; fitVoteDetails(); const t = ev.target.querySelector("summary .sub"); if(t) t.textContent = showDoneVotes ? "Hide" : "Show"; } }, true);
 document.addEventListener("keydown", ev => {
   if(ev.key==="Escape" && bellOpen){ toggleBell(false); $("#bellBtn").focus(); return; }
+  if(ev.key==="Escape" && (reactMoreFor || reactPickFor)){ reactMoreFor = ""; reactPickFor = ""; if(pickerEl) pickerEl.remove(); renderComments(); return; }
   if(ev.key==="Escape" && $("#modalRoot").innerHTML) closeModal();
   if((ev.key==="Enter"||ev.key===" ") && ev.target.matches(".card[data-act], .row.clickable[data-act], .tile[data-act]")){ ev.preventDefault(); ev.target.click(); }
   else if((ev.key==="Enter"||ev.key===" ") && ev.target.matches("[data-open]")){ ev.preventDefault(); openRecord(ev.target.dataset.open, ev.target.dataset.oid); }
 });
 document.addEventListener("input", ev => {
+  if(ev.target.id === "dSearch"){ const pos = ev.target.selectionStart; dfilt.q = ev.target.value; render(); const el = $("#dSearch"); if(el){ el.focus(); el.setSelectionRange(pos,pos); } return; }
   if(ev.target.id === "tSearch"){ const pos = ev.target.selectionStart; tq = ev.target.value; render(); const el = $("#tSearch"); if(el){ el.focus(); el.setSelectionRange(pos,pos); } return; }
   if(ev.target.id === "cSearch"){ const pos = ev.target.selectionStart; cfilt.q = ev.target.value; render(); const el = $("#cSearch"); if(el){ el.focus(); el.setSelectionRange(pos,pos); } return; }
   const i = ev.target.dataset && ev.target.dataset.rv; if(i === undefined || !mins) return;
@@ -2122,6 +2247,8 @@ document.addEventListener("change", async ev => {
   }
   if(ev.target.dataset && ev.target.dataset.rv !== undefined){ const k = ev.target.dataset.k; if(k !== "on" && mins) mins.items[+ev.target.dataset.rv][k] = ev.target.value; return; }
   const id = ev.target.id;
+  if(id==="dSrc"){ dfilt.src = ev.target.value; render(); return; }
+  if(id==="dLabel"){ dfilt.label = ev.target.value; render(); return; }
   if(id==="cTradeF"){ cfilt.trade = ev.target.value; render(); return; }
   if(id==="cStatusF"){ cfilt.status = ev.target.value; render(); return; }
   if(id==="fOwner") filt.owner = ev.target.value;
