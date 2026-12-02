@@ -1111,7 +1111,7 @@ function memberModal(m){
     <label>Email (used to sign in)<input id="mEmail" type="email" name="email" required value="${esc(m.email)}" ${isOwnerMember(m)?'readonly title="The owner\'s sign-in email can only change by transferring ownership"':""}></label>
     <label>Phone<input id="mPhone" name="phone" value="${esc(m.phone)}"></label>
     <label>Term ends<input id="mTerm" type="date" name="termEnds" value="${esc(m.termEnds||"")}"></label>
-    <label class="check full"><input id="mEmailN" type="checkbox" ${m.emailOptOut?"":"checked"}> Email me when I'm assigned a task or tagged</label>
+    <label class="check full"><input id="mEmailN" type="checkbox" ${m.emailOptOut?"":"checked"}> Email me when I'm assigned a task, tagged, a new vote opens, or something of mine is due</label>
   </form>
   <p class="sub" style="margin-top:14px">${isNew?"Once added, they can sign in with this email using Google or a password.":""}</p>
   ${isOwnerMember(m) ? `<p class="sub" style="margin-top:6px"><b>${m.id===myMemberId()?"You're":"This is"} the owner.</b> ${m.id===myMemberId()?"Before you leave council, transfer ownership to another member.":"Only the owner can transfer ownership. They can't be marked as a former member until they do."}</p>`
@@ -1591,7 +1591,7 @@ function voteModal(){
     <label class="full">Details<span class="mention-wrap"><textarea id="vDetails" name="details" data-mentions placeholder="Background, quotes, links. Type @ to tag someone."></textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     <label class="full">Related task (optional)<select id="vTask" name="taskId"><option value="">None</option>${opts(S.tasks.filter(t=>t.status!=="done").map(t=>[t.id,t.title]),"")}</select></label>
   </form>
-  <p class="sub" style="margin-top:10px">Every current member is notified. Check your bylaws for any rules about council decisions made outside a meeting.</p>
+  <p class="sub" style="margin-top:10px">Every current member gets an in-app notification and an email. Check your bylaws for any rules about council decisions made outside a meeting.</p>
   <div class="modal-acts"><div></div><div><button type="button" data-act="close">Cancel</button><button type="button" class="primary" data-act="save-vote">Open vote</button></div></div>`, m => {
     wireMentions(m);
     $("#vKind").addEventListener("change", ev => { $("#vOptsWrap").hidden = ev.target.value !== "choice"; $("#vOpts").required = ev.target.value === "choice"; });
@@ -1852,7 +1852,7 @@ const appLink = hashPart => location.origin + location.pathname + (hashPart ? "#
 function emailMembers(ids, {subject, line, snippet, taskId, voteId}){
   if(demo() || !fdb) return;
   const myEmail = lc(me && me.email);
-  const link = taskId ? appLink("task/" + taskId) : voteId ? appLink("votes") : appLink("");
+  const link = taskId ? appLink("task/" + taskId) : voteId ? appLink("vote/" + voteId) : appLink("");
   const from = memberName(myMemberId());
   [...new Set(ids||[])].forEach(id => {
     const m = member(id); if(!m || m.active === false || !m.email || m.emailOptOut) return;
@@ -2041,7 +2041,9 @@ document.addEventListener("click", async ev => {
         const others = activeMembers().map(m=>m.id).filter(x=>x!==myMemberId());
         const tagged = extractMentions(doc.details).filter(x=>x!==myMemberId());
         logActivity({type:"vote", text:`opened a vote: "${doc.title}"`, voteId:vid, forIds:others, mentions: tagged.length ? tagged : undefined, textYou: tagged.length ? `tagged you in a vote: "${doc.title}"` : undefined});
-        if(tagged.length) emailMembers(tagged, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}".`, snippet: snipText(doc.details, 400), voteId: vid});
+        if(tagged.length) emailMembers(tagged, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
+        const untagged = others.filter(x => !tagged.includes(x));
+        if(untagged.length) emailMembers(untagged, {subject:`New vote: ${doc.title}`, line:`opened a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
       }
       break;
     }
