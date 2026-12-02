@@ -41,6 +41,13 @@ nav a[aria-current="page"]{color:var(--fg);border-bottom-color:var(--accent)}
 nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge-n{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:var(--late);color:#fff;font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
 main{padding-block:20px 60px}
+.app-foot{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:12px;align-items:center;font-size:13px;color:var(--muted)}
+.app-foot a{color:var(--muted)}
+.app-foot a:hover{color:var(--accent)}
+.cl-day{margin:0 0 22px}
+.cl-day h3{font-size:15px;margin:0 0 6px}
+.cl-day ul{margin:0;padding-left:20px;line-height:1.55}
+.cl-day li{margin:3px 0}
 .notice{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;border-radius:8px;background:var(--accent-soft);margin-bottom:18px;font-size:14px}
 .notice.warn{background:var(--soon-soft)}
 h2{font-family:var(--display);font-size:22px;margin:0;text-wrap:balance;letter-spacing:-.01em}
@@ -364,6 +371,7 @@ a.btn{text-decoration:none}
 <main class="wrap">
   <div id="notices"></div>
   <div id="view"><div class="empty">Loading council records…</div></div>
+  <footer class="app-foot"><a href="#changelog">What's new</a></footer>
 </main>
 <div id="modalRoot"></div>
 </div>
@@ -740,7 +748,7 @@ function renderNotices(){
 }
 
 /* ---------- routing ---------- */
-const VIEWS = ["overview","tasks","pm","votes","contractors","docs","members"];
+const VIEWS = ["overview","tasks","pm","votes","contractors","docs","members","changelog"];
 /* Direct links: #task/<id>, #contact/<id>, #contractor/<id> open that record; #vote/<id> scrolls to the vote. */
 const LINKS = {
   task:       {view:"tasks",       list:()=>S.tasks,       ready:()=>!!S.loaded.tasks,    open:r=>taskModal(r),       gone:"That task"},
@@ -783,7 +791,7 @@ function render(){
   renderNotices();
   $("#quickAdd").hidden = S.readOnly;
   if(S.mode === "loading"){ return; }
-  const html = v==="tasks" ? viewTasks() : v==="pm" ? viewPM() : v==="votes" ? viewVotes() : v==="contractors" ? viewContractors() : v==="docs" ? viewDocs() : v==="members" ? viewMembers() : viewOverview();
+  const html = v==="tasks" ? viewTasks() : v==="pm" ? viewPM() : v==="votes" ? viewVotes() : v==="contractors" ? viewContractors() : v==="docs" ? viewDocs() : v==="members" ? viewMembers() : v==="changelog" ? viewChangelog() : viewOverview();
   $("#view").innerHTML = html;
   openLinked();
   if(mpOpen && $("#mpBody")) $("#mpBody").innerHTML = mpOpen();
@@ -1640,6 +1648,40 @@ function allDocs(){
   }));
   return out.sort((a,b) => (b.f.addedAt||"").localeCompare(a.f.addedAt||"") || a.f.name.localeCompare(b.f.name));
 }
+/* ---------- change log: add newest entries at the top ---------- */
+const CHANGELOG = [
+  ["2026-12-02", [
+    "Opening a vote now emails every member (tagged members get the \"tagged you\" email instead).",
+    "Daily 7 AM email when a task or Property Manager follow-up of yours is due that day. Nothing is sent on days with nothing due.",
+    "Every task, Property Manager contact, contractor and vote has its own link. Use Copy link to paste it into an email.",
+    "New Documents tab: every file attached to a task or contractor, in one searchable list.",
+    "This What's new page."]],
+  ["2026-12-01", [
+    "Email notifications when someone assigns you a task or @tags you. Turn them off under Members, edit your name, untick \"Email me\".",
+    "Emoji reactions on comments: a quick row of six, plus the full emoji set.",
+    "Drag task cards between board columns to change status (on phones, press and hold, then drag).",
+    "Tag tasks with unit numbers (type a unit, press Enter). Search tasks, filter by unit, or click a unit to see all its work."]],
+  ["2026-11-30", [
+    "Added Gutter cleaning to the contractor trades."]],
+  ["2026-11-28", [
+    "Votes no longer have a deadline. A vote closes when every member has voted, or when any member clicks Close voting now.",
+    "A one-time \"Vote completed\" summary pops up when a vote closes.",
+    "Click anywhere on a row or card to open it.",
+    "Contractors tab renamed Contractors & Quotes."]],
+  ["2026-11-20", [
+    "Council Desk launched with sign-in for council members only.",
+    "Tasks board and list, with owners, due dates, files, comments, @mentions and activity history.",
+    "Property Manager log with follow-up dates, Chase and Got an answer, and tasks owned by the Property Manager.",
+    "Import meeting minutes to create tasks in bulk.",
+    "Votes between meetings, Contractors & Quotes, the Overview page and the notification bell.",
+    "Light and dark mode, former members, and Transfer ownership."]]
+];
+function viewChangelog(){
+  const fmt = d => new Date(d + "T12:00:00").toLocaleDateString("en-CA", {weekday:"long", month:"long", day:"numeric", year:"numeric"});
+  return `<div class="section-head"><div><h2>What's new</h2><p class="sub">Changes to Council Desk, newest first.</p></div></div>
+<div class="panel" style="padding:18px 20px">${CHANGELOG.map(([d, items]) => `<section class="cl-day"><h3>${esc(fmt(d))}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>`;
+}
+
 function viewDocs(){
   const all = allDocs(); const q = dfilt.q.trim().toLowerCase();
   let list = all;
