@@ -1603,7 +1603,7 @@ async function closeVote(v, how, byCast = false){
     logActivity({type:"vote", text:`${what}: ${out.text}`, voteId:v.id, forIds: activeMembers().map(m=>m.id)});
     const tally = voteTally(v).map(x => `${x.o}: ${x.n}${x.n ? ` (${x.who.map(id=>memberName(id)).join(", ")})` : ""}`).join("\n");
     const verdict = v.kind === "choice" ? (out.passed ? "Decided" : "Closed, no majority") : (out.passed ? "Passed" : "Failed");
-    emailMembers(activeMembers().map(m=>m.id), {subject:`Vote ${verdict.toLowerCase()}: ${v.title}`, line: how==="manual"||byCast ? `${what}. Result: ${out.text}.` : `The vote "${v.title}" has closed. ${reason}. Result: ${out.text}.`, plain: !(how==="manual"||byCast), snippet: tally, voteId: v.id, docId: mid => `voteresult-${v.id}-${mid}`});
+    emailMembers(activeMembers().map(m=>m.id), {subject:`Vote ${verdict.toLowerCase()}: ${v.title}`, line: how==="manual"||byCast ? `${what}. Result: ${out.text}.` : `The vote "${v.title}" has closed. ${reason}. Result: ${out.text}.`, plain: !(how==="manual"||byCast), snippet: tally, voteId: v.id, docId: mid => `voteresult-${v.id}-${mid}`, kind: "vote-result", includeSelf: true});
   } else closingVotes.delete(v.id);
 }
 // If a vote is decided but wasn't closed (e.g. the deciding voter's page closed), the creator or owner closes it.
@@ -1712,7 +1712,7 @@ function allDocs(){
 const CHANGELOG = [
   ["2026-12-03", [
     "Majority rule on votes: a vote closes automatically as soon as more than half of the active members decide it (for example, 5 of 8). A motion fails as soon as passing is no longer possible.",
-    "Everyone is emailed the result when a vote closes, whether it passed or failed.",
+    "Everyone, including the person whose vote closed it, is emailed the result when a vote closes, whether it passed or failed.",
     "The majority rule is explained at the top of the Votes page."]],
   ["2026-12-02", [
     "Members who share a first name show their last initial in votes and member panels (for example, Laura G.).",
@@ -1957,22 +1957,22 @@ function logActivity(ev){
    Writes one document per email to the "mail" collection. The Firebase "Trigger Email" extension sends it.
    Rules only allow mail to an active council member, never to yourself. */
 const appLink = hashPart => location.origin + location.pathname + (hashPart ? "#" + hashPart : "");
-function emailMembers(ids, {subject, line, snippet, taskId, voteId, docId, plain}){
+function emailMembers(ids, {subject, line, snippet, taskId, voteId, docId, plain, kind, includeSelf}){
   if(demo() || !fdb) return;
   const myEmail = lc(me && me.email);
   const link = taskId ? appLink("task/" + taskId) : voteId ? appLink("vote/" + voteId) : appLink("");
   const from = memberName(myMemberId());
   [...new Set(ids||[])].forEach(id => {
     const m = member(id); if(!m || m.active === false || !m.email || m.emailOptOut) return;
-    const to = lc(m.email); if(!to || to === myEmail) return;
+    const to = lc(m.email); if(!to || (to === myEmail && !includeSelf)) return;
     const first = esc((m.name||"").split(" ")[0] || "there");
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1b2522;max-width:560px">
-<p>Hi ${first},</p><p>${plain ? "" : esc(from) + " "}${esc(line)}</p>${snippet ? `<blockquote style="white-space:pre-line;margin:0 0 16px;padding:8px 12px;border-left:3px solid #1f5c50;background:#eef5f3;color:#33433f">${esc(snippet)}</blockquote>` : ""}
+<p>Hi ${first},</p><p>${plain ? "" : esc(to === myEmail ? "You" : from) + " "}${esc(line)}</p>${snippet ? `<blockquote style="white-space:pre-line;margin:0 0 16px;padding:8px 12px;border-left:3px solid #1f5c50;background:#eef5f3;color:#33433f">${esc(snippet)}</blockquote>` : ""}
 <p><a href="${esc(link)}" style="display:inline-block;background:#1f5c50;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px">Open in Council Desk</a></p>
 <p style="font-size:12px;color:#6b7a76">Wedgewood Council Desk. To stop these emails, open Members, edit your name and untick "Email me".</p></div>`;
-    const text = `Hi ${(m.name||"").split(" ")[0] || "there"},\n\n${plain ? "" : from + " "}${line}\n${snippet ? `\n"${snippet}"\n` : ""}\nOpen it: ${link}\n\nTo stop these emails, open Members, edit your name and untick "Email me".`;
+    const text = `Hi ${(m.name||"").split(" ")[0] || "there"},\n\n${plain ? "" : (to === myEmail ? "You" : from) + " "}${line}\n${snippet ? `\n"${snippet}"\n` : ""}\nOpen it: ${link}\n\nTo stop these emails, open Members, edit your name and untick "Email me".`;
     const col = fdb.collection("mail"); const ref = docId ? col.doc(docId(id)) : col.doc(); // fixed ids stop a second copy if two people close the same vote
-    ref.set({to, byId: myMemberId(), at: nowIso(), kind: taskId ? "task" : voteId ? "vote" : "other", taskId: taskId || "",
+    ref.set({to, byId: myMemberId(), at: nowIso(), kind: kind || (taskId ? "task" : voteId ? "vote" : "other"), taskId: taskId || "",
       message: {subject: ("[Council Desk] " + subject).slice(0, 190), text: text.slice(0, 4900), html: html.slice(0, 9900)}}).catch(e => console.warn("Email not queued", e));
   });
 }
