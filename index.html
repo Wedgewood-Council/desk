@@ -47,6 +47,7 @@ main{padding-block:20px 60px}
 @keyframes nudge{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .modal.nudge{animation:nudge .25s ease}
 @media (prefers-reduced-motion:reduce){.modal.nudge{animation:none;outline:2px solid var(--accent)}}
+.rule-note{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:10px 14px;margin:0 0 16px;font-size:14px;line-height:1.5}
 .cl-day{margin:0 0 22px}
 .cl-day h3{font-size:15px;margin:0 0 6px}
 .cl-day ul{margin:0;padding-left:20px;line-height:1.55}
@@ -1525,8 +1526,37 @@ function voteTally(v){
   const bs = voteBallots(v);
   return opts.map(o => ({o, n: bs.filter(b=>b.choice===o).length, who: bs.filter(b=>b.choice===o).map(b=>b.memberId)}));
 }
+// Majority rule: more than half of the active members (5 of 8, 4 of 7).
+const majorityNeed = (n = activeMembers().length) => Math.floor(n/2) + 1;
+// Is an open vote decided? ballots = current ballots (pass the fresh list right after casting).
+function voteDecision(v, ballots){
+  const act = activeMembers(); const need = majorityNeed(act.length); if(!act.length) return null;
+  const ids = new Set(act.map(m=>m.id)); const bs = ballots.filter(b => ids.has(b.memberId));
+  const remaining = act.length - bs.length;
+  const count = o => bs.filter(b=>b.choice===o).length;
+  if(v.kind !== "choice"){
+    if(count("For") >= need) return {how:"majority", need};
+    if(count("For") + remaining < need) return {how:"cannot-pass", need};
+  } else {
+    const opts = v.options && v.options.length ? v.options : [];
+    if(opts.some(o => count(o) >= need)) return {how:"majority", need};
+  }
+  if(remaining === 0) return {how:"all-voted", need};
+  return null;
+}
 function voteOutcome(v){
   const t = voteTally(v); const cast = t.reduce((s,x)=>s+x.n,0);
+  if(v.need){ // decided under the majority rule
+    if(v.kind !== "choice"){
+      const f = t.find(x=>x.o==="For").n, a = t.find(x=>x.o==="Against").n, ab = t.find(x=>x.o==="Abstain").n;
+      const tail = `${f}–${a}${ab?`, ${ab} abstained`:""}`;
+      return f >= v.need ? {cls:"ok", text:`Passed ${tail}`, passed:true} : {cls:"late", text:`Failed ${tail}`, passed:false};
+    }
+    const top = Math.max(0, ...t.map(x=>x.n)); const winners = t.filter(x=>x.n===top && top>0);
+    if(top >= v.need) return {cls:"ok", text:`${winners[0].o} (${top} votes, majority)`, passed:true};
+    if(!cast) return {cls:"", text:"No votes cast, no decision", passed:false};
+    return {cls:"soon", text:`No majority. Most votes: ${winners.map(w=>w.o).join(" / ")} (${top})`, passed:false};
+  }
   if(!cast) return {cls:"", text:"No votes cast"};
   if(v.kind !== "choice"){
     const f = t.find(x=>x.o==="For").n, a = t.find(x=>x.o==="Against").n;
@@ -1545,7 +1575,7 @@ function voteCard(v){
   return `<article class="vote ${closed?"closed":""}" id="vote-${v.id}">
     <div class="vote-head">
       <div style="min-width:0"><h3>${esc(v.title)}${exPill(v)} <button type="button" class="small copy-link copy-link-inline" data-act="copy-link" data-link="vote/${v.id}" title="Copy a link to this vote">Copy link</button></h3>
-        <div class="meta">${v.kind==="choice"?"Choose one":"Motion"} · opened by ${esc(memberName(v.createdBy))} ${v.createdAt?ago(v.createdAt):""} · ${closed ? `closed${v.closedAt?` <span class="date">${fmt(v.closedAt.slice(0,10))}</span>`:""}${v.closedHow==="all-voted"?" (everyone voted)":v.closedBy?` by ${esc(memberName(v.closedBy))}`:""}` : `open until everyone votes or a member closes it`}${task?` · task: ${esc(task.title)}`:""}</div>
+        <div class="meta">${v.kind==="choice"?"Choose one":"Motion"} · opened by ${esc(memberName(v.createdBy))} ${v.createdAt?ago(v.createdAt):""} · ${closed ? `closed${v.closedAt?` <span class="date">${fmt(v.closedAt.slice(0,10))}</span>`:""}${closedHowLabel(v)}` : v.kind==="choice" ? `an option needs ${majorityNeed()} of ${activeMembers().length} votes` : `needs ${majorityNeed()} of ${activeMembers().length} votes For to pass`}${task?` · task: ${esc(task.title)}`:""}</div>
       </div>
       ${out ? `<span class="pill ${out.cls} big">${out.text}</span>` : mine ? `<span class="pill ok">You voted: ${esc(mine.choice)}</span>` : `<span class="pill soon">Your vote needed</span>`}
     </div>
@@ -1557,21 +1587,37 @@ function voteCard(v){
       ${closed ? `<button type="button" class="small" data-act="vote-task" data-vid="${v.id}">Create follow-up task</button>` : ""}</span></div>
   </article>`;
 }
+const closedHowLabel = v => v.closedHow==="all-voted" ? " (everyone voted)" : v.closedHow==="majority" ? " (majority reached)" : v.closedHow==="cannot-pass" ? " (majority no longer possible)" : v.closedBy ? ` by ${esc(memberName(v.closedBy))}` : "";
+const closedHowSentence = v => v.closedHow==="all-voted" ? "Closed automatically when every member had voted" : v.closedHow==="majority" ? `Closed automatically when a majority (${v.need}) was reached` : v.closedHow==="cannot-pass" ? `Closed automatically when a majority (${v.need}) For was no longer possible` : `Closed by ${esc(memberName(v.closedBy))}`;
 let showDoneVotes = false;
 const closingVotes = new Set();
-async function closeVote(v, how){
+async function closeVote(v, how, byCast = false){
   if(closingVotes.has(v.id) || voteClosed(v)) return; closingVotes.add(v.id);
-  const ok = await store.set("votes", v.id, {...clean(v), status:"closed", closedAt:nowIso(), closedBy:myMemberId(), closedHow:how});
+  const need = majorityNeed();
+  const ok = await store.set("votes", v.id, {...clean(v), status:"closed", closedAt:nowIso(), closedBy:myMemberId(), closedHow:how, need});
   if(ok){
-    const out = voteOutcome(v);
+    const out = voteOutcome({...v, need});
     if(how === "manual") toast(`Voting closed: ${out.text}`);
-    logActivity({type:"vote", text: how==="all-voted" ? `cast the last vote on "${v.title}". Everyone has voted: ${out.text}` : `closed the vote "${v.title}": ${out.text}`, voteId:v.id, forIds: activeMembers().map(m=>m.id)});
+    const reason = how==="all-voted" ? "Everyone has voted" : how==="majority" ? "A majority was reached" : how==="cannot-pass" ? "A majority For is no longer possible" : "";
+    const what = how==="manual" ? `closed the vote "${v.title}"` : byCast ? `${how==="majority"?"cast the deciding vote":how==="all-voted"?"cast the last vote":"voted"} on "${v.title}". ${reason}` : `closed "${v.title}" automatically. ${reason}`;
+    logActivity({type:"vote", text:`${what}: ${out.text}`, voteId:v.id, forIds: activeMembers().map(m=>m.id)});
+    const tally = voteTally(v).map(x => `${x.o}: ${x.n}${x.n ? ` (${x.who.map(id=>memberName(id)).join(", ")})` : ""}`).join("\n");
+    const verdict = v.kind === "choice" ? (out.passed ? "Decided" : "Closed, no majority") : (out.passed ? "Passed" : "Failed");
+    emailMembers(activeMembers().map(m=>m.id), {subject:`Vote ${verdict.toLowerCase()}: ${v.title}`, line: how==="manual"||byCast ? `${what}. Result: ${out.text}.` : `The vote "${v.title}" has closed. ${reason}. Result: ${out.text}.`, plain: !(how==="manual"||byCast), snippet: tally, voteId: v.id, docId: mid => `voteresult-${v.id}-${mid}`});
   } else closingVotes.delete(v.id);
 }
-// If everyone has voted but the vote wasn't closed (e.g. the last voter's page closed), the creator or owner closes it.
+// If a vote is decided but wasn't closed (e.g. the deciding voter's page closed), the creator or owner closes it.
+let sweepTimer = null;
 function sweepVotes(){
   if(ro() || S.mode==="loading") return; const act = activeMembers(); if(!act.length) return;
-  for(const v of S.votes) if(!voteClosed(v) && (v.createdBy===myMemberId() || iAmOwner()) && act.every(m=>voteBallots(v).some(b=>b.memberId===m.id))) closeVote(v, "all-voted");
+  for(const v of S.votes){
+    if(voteClosed(v) || !(v.createdBy===myMemberId() || iAmOwner())) continue;
+    const d = voteDecision(v, voteBallots(v)); if(!d) continue;
+    // give the deciding voter's own page 20 seconds to close it first, so the vote isn't closed twice
+    const last = Math.max(0, ...voteBallots(v).map(x => Date.parse(x.at) || 0)); const wait = last + 20000 - Date.now();
+    if(wait > 0){ if(!sweepTimer) sweepTimer = setTimeout(() => { sweepTimer = null; sweepVotes(); }, wait + 500); continue; }
+    closeVote(v, d.how);
+  }
 }
 // Result summary shown once to each member after a vote closes.
 let readsLoaded = false;
@@ -1582,7 +1628,7 @@ function voteSummaryHtml(v){
   return `<h2>Vote completed</h2>
   <p style="margin:-6px 0 12px;font-weight:600">${esc(v.title)}</p>
   <div style="margin-bottom:12px"><span class="pill ${out.cls} big">${out.text}</span></div>
-  <p class="sub" style="margin:0 0 12px">${v.closedHow==="all-voted"?"Closed automatically when every member had voted":`Closed by ${esc(memberName(v.closedBy))}`}${v.closedAt?` on ${fmt(v.closedAt.slice(0,10))}`:""}. Opened by ${esc(memberName(v.createdBy))}.</p>
+  <p class="sub" style="margin:0 0 12px">${closedHowSentence(v)}${v.closedAt?` on ${fmt(v.closedAt.slice(0,10))}`:""}. Opened by ${esc(memberName(v.createdBy))}.</p>
   <div class="tally">${tally.map(x=>`<div class="trow"><span class="tl">${esc(x.o)}</span><span class="tbar"><span style="width:${Math.round(x.n/max*100)}%"></span></span><span class="tn">${x.n}</span><span class="tw">${x.who.map(id=>esc(id===myMemberId()?"You":shortName(id))).join(", ")}</span></div>`).join("")}</div>
   ${notVoted.length ? `<p class="sub" style="margin:10px 0 0">Didn't vote: ${notVoted.map(m=>esc(m.name)).join(", ")}</p>` : ""}
   <div class="modal-acts"><div><button type="button" data-act="vs-view" data-vid="${v.id}">View in Completed Votes</button></div><div>${ro()?"":`<button type="button" data-act="vs-task" data-vid="${v.id}">Create follow-up task</button>`}<button type="button" class="primary" data-act="vs-done" data-vid="${v.id}">Got it</button></div></div>`;
@@ -1599,6 +1645,7 @@ function viewVotes(){
   const open = S.votes.filter(v=>!voteClosed(v)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
   const closed = S.votes.filter(voteClosed).sort((a,b)=>(b.closedAt||b.createdAt||"").localeCompare(a.closedAt||a.createdAt||""));
   return `<div class="section-head"><div><h2>Open Votes</h2><p class="sub">Council decisions between meetings. Everyone sees who voted and how, so results can go straight into the minutes.</p></div>${ro()?"":`<button class="primary" data-act="new-vote">New vote</button>`}</div>
+  <div class="rule-note"><b>Majority rule:</b> a decision needs more than half of the ${activeMembers().length} active members, so <b>${majorityNeed()} votes</b>. A motion passes as soon as ${majorityNeed()} members vote For, and fails as soon as that is no longer possible (Against and Abstain both count as not For). A vote between options is decided when one option gets ${majorityNeed()} votes. Voting closes automatically at that point, and every member is emailed the result.</div>
   ${open.length ? `<div class="votes">${open.map(voteCard).join("")}</div>` : `<div class="empty">No open votes. Use <b>New vote</b> to put a motion to council, like "Approve the $4,200 gate motor quote".</div>`}
   <details class="done-votes" id="doneVotes" ${showDoneVotes?"open":""}><summary><h3>Completed Votes <span class="count">(${closed.length})</span></h3><span class="sub">${showDoneVotes?"Hide":"Show"}</span></summary>${closed.length ? `<div class="votes">${closed.map(voteCard).join("")}</div>` : `<div class="empty">No completed votes yet. When a vote closes, it's kept here with its result and who voted.</div>`}</details>`;
 }
@@ -1607,7 +1654,7 @@ function voteModal(){
   <form class="form" id="voteForm">
     <label class="full">Motion or question<input id="vTitle" name="title" required placeholder="e.g. Approve Coastal Gates quote of $4,200 for gate motor replacement"></label>
     <label>Type<select id="vKind" name="kind">${opts([["motion","Motion (For / Against / Abstain)"],["choice","Choose between options"]],"motion")}</select></label>
-    <p class="sub full" style="margin:0">Voting stays open until every member has voted, or a member clicks Close voting now.</p>
+    <p class="sub full" style="margin:0">Majority rule: this needs ${majorityNeed()} of ${activeMembers().length} active members. Voting closes as soon as the result is decided, and everyone is emailed the result.</p>
     <label class="full" id="vOptsWrap" hidden>Options, one per line<textarea id="vOpts" name="options" placeholder="Coastal Gates – $4,200&#10;Metro Door – $4,950&#10;Abstain"></textarea></label>
     <label class="full">Details<span class="mention-wrap"><textarea id="vDetails" name="details" data-mentions placeholder="Background, quotes, links. Type @ to tag someone."></textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     <label class="full">Related task (optional)<select id="vTask" name="taskId"><option value="">None</option>${opts(S.tasks.filter(t=>t.status!=="done").map(t=>[t.id,t.title]),"")}</select></label>
@@ -1663,6 +1710,10 @@ function allDocs(){
 }
 /* ---------- change log: add newest entries at the top ---------- */
 const CHANGELOG = [
+  ["2026-12-03", [
+    "Majority rule on votes: a vote closes automatically as soon as more than half of the active members decide it (for example, 5 of 8). A motion fails as soon as passing is no longer possible.",
+    "Everyone is emailed the result when a vote closes, whether it passed or failed.",
+    "The majority rule is explained at the top of the Votes page."]],
   ["2026-12-02", [
     "Members who share a first name show their last initial in votes and member panels (for example, Laura G.).",
     "Pop-ups you type into (tasks, contacts, contractors, votes, members and so on) no longer close when you click outside them or press Escape. Close them with Save, Cancel or Delete.",
@@ -1906,7 +1957,7 @@ function logActivity(ev){
    Writes one document per email to the "mail" collection. The Firebase "Trigger Email" extension sends it.
    Rules only allow mail to an active council member, never to yourself. */
 const appLink = hashPart => location.origin + location.pathname + (hashPart ? "#" + hashPart : "");
-function emailMembers(ids, {subject, line, snippet, taskId, voteId}){
+function emailMembers(ids, {subject, line, snippet, taskId, voteId, docId, plain}){
   if(demo() || !fdb) return;
   const myEmail = lc(me && me.email);
   const link = taskId ? appLink("task/" + taskId) : voteId ? appLink("vote/" + voteId) : appLink("");
@@ -1916,11 +1967,12 @@ function emailMembers(ids, {subject, line, snippet, taskId, voteId}){
     const to = lc(m.email); if(!to || to === myEmail) return;
     const first = esc((m.name||"").split(" ")[0] || "there");
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1b2522;max-width:560px">
-<p>Hi ${first},</p><p>${esc(from)} ${esc(line)}</p>${snippet ? `<blockquote style="margin:0 0 16px;padding:8px 12px;border-left:3px solid #1f5c50;background:#eef5f3;color:#33433f">${esc(snippet)}</blockquote>` : ""}
+<p>Hi ${first},</p><p>${plain ? "" : esc(from) + " "}${esc(line)}</p>${snippet ? `<blockquote style="white-space:pre-line;margin:0 0 16px;padding:8px 12px;border-left:3px solid #1f5c50;background:#eef5f3;color:#33433f">${esc(snippet)}</blockquote>` : ""}
 <p><a href="${esc(link)}" style="display:inline-block;background:#1f5c50;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px">Open in Council Desk</a></p>
 <p style="font-size:12px;color:#6b7a76">Wedgewood Council Desk. To stop these emails, open Members, edit your name and untick "Email me".</p></div>`;
-    const text = `Hi ${(m.name||"").split(" ")[0] || "there"},\n\n${from} ${line}\n${snippet ? `\n"${snippet}"\n` : ""}\nOpen it: ${link}\n\nTo stop these emails, open Members, edit your name and untick "Email me".`;
-    fdb.collection("mail").add({to, byId: myMemberId(), at: nowIso(), kind: taskId ? "task" : voteId ? "vote" : "other", taskId: taskId || "",
+    const text = `Hi ${(m.name||"").split(" ")[0] || "there"},\n\n${plain ? "" : from + " "}${line}\n${snippet ? `\n"${snippet}"\n` : ""}\nOpen it: ${link}\n\nTo stop these emails, open Members, edit your name and untick "Email me".`;
+    const col = fdb.collection("mail"); const ref = docId ? col.doc(docId(id)) : col.doc(); // fixed ids stop a second copy if two people close the same vote
+    ref.set({to, byId: myMemberId(), at: nowIso(), kind: taskId ? "task" : voteId ? "vote" : "other", taskId: taskId || "",
       message: {subject: ("[Council Desk] " + subject).slice(0, 190), text: text.slice(0, 4900), html: html.slice(0, 9900)}}).catch(e => console.warn("Email not queued", e));
   });
 }
@@ -2111,9 +2163,8 @@ document.addEventListener("click", async ev => {
       if(prev && prev.choice === b.dataset.choice) break;
       if(await store.set("ballots", `${v.id}_${myMemberId()}`, {voteId:v.id, memberId:myMemberId(), choice:b.dataset.choice, at:nowIso()})){
         toast(prev ? `Vote changed to ${b.dataset.choice}` : `Voted ${b.dataset.choice}`);
-        const all = voteBallots(v).length; const n = activeMembers().length;
-        const voters = new Set(voteBallots(v).map(x=>x.memberId)); voters.add(myMemberId());
-        if(activeMembers().every(m=>voters.has(m.id))) await closeVote(v, "all-voted");
+        const fresh = voteBallots(v).filter(x=>x.memberId!==myMemberId()).concat([{voteId:v.id, memberId:myMemberId(), choice:b.dataset.choice}]);
+        const d = voteDecision(v, fresh); if(d) await closeVote(v, d.how, true);
       }
       break;
     }
