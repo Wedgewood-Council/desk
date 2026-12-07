@@ -862,17 +862,18 @@ function viewOverview(){
   </div>`;
 }
 
-const votesAwaiting = mid => S.votes.filter(v => !voteClosed(v) && !S.ballots.some(b => b.voteId===v.id && b.memberId===mid));
+const votesAwaiting = mid => !canVote(mid) ? [] : S.votes.filter(v => !voteClosed(v) && !S.ballots.some(b => b.voteId===v.id && b.memberId===mid));
 const voteOpened = v => v.createdAt ? fmt(v.createdAt.slice(0,10)) : "";
 function ballotButtons(v){
   const mine = myBallot(v); const os = v.options && v.options.length ? v.options : VOTE_MOTION;
   if(ro() || !member(myMemberId())) return "";
+  if(!canVote(myMemberId())) return `<span class="meta">You don't have a vote on council decisions.</span>`;
   return `<div class="ballot" role="group" aria-label="Cast your vote">${os.map(o=>`<button type="button" class="small ${mine && mine.choice===o?"chosen":""}" data-act="cast" data-vid="${v.id}" data-choice="${esc(o)}" aria-pressed="${!!(mine && mine.choice===o)}">${esc(o)}</button>`).join("")}</div>`;
 }
 function ovVote(v){
   const mine = myBallot(v);
   return `<div class="ov-vote"><div><div class="title"><b>${esc(v.title)}</b>${exPill(v)}</div>
-    <div class="meta">${mine?`<span class="pill ok">You voted ${esc(mine.choice)}</span>`:`<span class="pill soon">Your vote needed</span>`}<span>Opened <span class="date">${voteOpened(v)}</span> by ${esc(memberName(v.createdBy))}</span><span>${voteBallots(v).length} of ${activeMembers().length} voted</span></div></div>
+    <div class="meta">${mine?`<span class="pill ok">You voted ${esc(mine.choice)}</span>`:canVote(myMemberId())?`<span class="pill soon">Your vote needed</span>`:`<span class="pill">No vote</span>`}<span>Opened <span class="date">${voteOpened(v)}</span> by ${esc(memberName(v.createdBy))}</span><span>${voteBallots(v).length} of ${activeMembers().length} voted</span></div></div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">${ballotButtons(v)}<button type="button" class="small" data-act="goto-vote" data-vid="${v.id}">View vote</button></div></div>`;
 }
 const openAttr = (act, id, label) => ro() ? "" : ` data-open="${act}" data-oid="${id}" tabindex="0" aria-label="Open ${esc(label||"")}"`;
@@ -1026,7 +1027,7 @@ function viewMembers(){
   const act = activeMembers(), former = S.members.filter(m=>m.active===false);
   const rowsHtml = list => list.map(m => {
     const open = S.tasks.filter(t=>t.ownerId===m.id && t.status!=="done").length;
-    return `<tr${openAttr("edit-member",m.id,m.name)}><td><b>${esc(m.name)}</b>${isOwnerMember(m)?' <span class="pill acc" title="Can always sign in and is the only one who can transfer ownership">Owner</span>':""}${exPill(m)}</td><td>${esc(roleName(m.role))}</td><td class="date">${esc(m.unit||"")}</td><td><span style="overflow-wrap:anywhere">${esc(m.email||"")}</span>${m.phone?`<br><span class="date">${esc(m.phone)}</span>`:""}</td><td class="date">${m.termEnds?fmt(m.termEnds):"—"}</td><td>${open}</td>
+    return `<tr${openAttr("edit-member",m.id,m.name)}><td><b>${esc(m.name)}</b>${isOwnerMember(m)?' <span class="pill acc" title="Can always sign in and is the only one who can transfer ownership">Owner</span>':""}${m.nonVoting?' <span class="pill" title="Takes part in council but doesn\'t vote">No vote</span>':""}${exPill(m)}</td><td>${esc(roleName(m.role))}</td><td class="date">${esc(m.unit||"")}</td><td><span style="overflow-wrap:anywhere">${esc(m.email||"")}</span>${m.phone?`<br><span class="date">${esc(m.phone)}</span>`:""}</td><td class="date">${m.termEnds?fmt(m.termEnds):"—"}</td><td>${open}</td>
 </tr>`;
   }).join("");
   const table = list => `<div class="tscroll"><table><thead><tr><th>Name</th><th>Role</th><th>Unit</th><th>Contact</th><th>Term ends</th><th>Open tasks</th></tr></thead><tbody>${rowsHtml(list)}</tbody></table></div>`;
@@ -1135,6 +1136,7 @@ function memberModal(m){
     <label>Email (used to sign in)<input id="mEmail" type="email" name="email" required value="${esc(m.email)}" ${isOwnerMember(m)?'readonly title="The owner\'s sign-in email can only change by transferring ownership"':""}></label>
     <label>Phone<input id="mPhone" name="phone" value="${esc(m.phone)}"></label>
     <label>Term ends<input id="mTerm" type="date" name="termEnds" value="${esc(m.termEnds||"")}"></label>
+    <label class="check full"><input id="mVotes" type="checkbox" ${m.nonVoting?"":"checked"}> Has a vote on council decisions (untick for members who take part but don't vote)</label>
     <label class="check full"><input id="mEmailN" type="checkbox" ${m.emailOptOut?"":"checked"}> Email me when I'm assigned a task, tagged, a new vote opens, or something of mine is due</label>
   </form>
   <p class="sub" style="margin-top:14px">${isNew?"Once added, they can sign in with this email using Google or a password.":""}</p>
@@ -1519,9 +1521,13 @@ function wireMentions(root){
 const VOTE_MOTION = ["For","Against","Abstain"];
 const endOfDayIso = d => new Date(d + "T23:59:59").toISOString();
 const voteClosed = v => v.status === "closed";
-const voteBallots = v => S.ballots.filter(b => b.voteId === v.id);
+// Voting members: active and not marked "no vote". Open votes only count ballots from current voters;
+// closed votes keep every ballot so past results never change.
+const voters = () => activeMembers().filter(m => !m.nonVoting);
+const canVote = id => voters().some(m => m.id === id);
+const voteBallots = v => S.ballots.filter(b => b.voteId === v.id && (voteClosed(v) || canVote(b.memberId)));
 const myBallot = v => S.ballots.find(b => b.voteId === v.id && b.memberId === myMemberId());
-const votesAwaitingMe = () => S.votes.filter(v => !voteClosed(v) && !myBallot(v) && member(myMemberId()));
+const votesAwaitingMe = () => S.votes.filter(v => !voteClosed(v) && !myBallot(v) && canVote(myMemberId()));
 const canManageVote = v => v.createdBy === myMemberId() || iAmOwner();
 function voteTally(v){
   const opts = v.options && v.options.length ? v.options : VOTE_MOTION;
@@ -1529,10 +1535,10 @@ function voteTally(v){
   return opts.map(o => ({o, n: bs.filter(b=>b.choice===o).length, who: bs.filter(b=>b.choice===o).map(b=>b.memberId)}));
 }
 // Majority rule: more than half of the active members (5 of 8, 4 of 7).
-const majorityNeed = (n = activeMembers().length) => Math.floor(n/2) + 1;
+const majorityNeed = (n = voters().length) => Math.floor(n/2) + 1;
 // Is an open vote decided? ballots = current ballots (pass the fresh list right after casting).
 function voteDecision(v, ballots){
-  const act = activeMembers(); const need = majorityNeed(act.length); if(!act.length) return null;
+  const act = voters(); const need = majorityNeed(act.length); if(!act.length) return null;
   const ids = new Set(act.map(m=>m.id)); const bs = ballots.filter(b => ids.has(b.memberId));
   const remaining = act.length - bs.length;
   const count = o => bs.filter(b=>b.choice===o).length;
@@ -1569,22 +1575,23 @@ function voteOutcome(v){
 }
 function voteCard(v){
   const closed = voteClosed(v); const mine = myBallot(v); const tally = voteTally(v);
-  const cast = voteBallots(v).length; const eligible = activeMembers().length;
-  const notYet = activeMembers().filter(m => !voteBallots(v).some(b=>b.memberId===m.id));
+  const cast = voteBallots(v).length; const eligible = voters().length;
+  const notYet = voters().filter(m => !voteBallots(v).some(b=>b.memberId===m.id));
   const max = Math.max(1, ...tally.map(x=>x.n));
   const task = v.taskId ? S.tasks.find(t=>t.id===v.taskId) : null;
   const out = closed ? voteOutcome(v) : null;
   return `<article class="vote ${closed?"closed":""}" id="vote-${v.id}">
     <div class="vote-head">
       <div style="min-width:0"><h3>${esc(v.title)}${exPill(v)} <button type="button" class="small copy-link copy-link-inline" data-act="copy-link" data-link="vote/${v.id}" title="Copy a link to this vote">Copy link</button></h3>
-        <div class="meta">${v.kind==="choice"?"Choose one":"Motion"} · opened by ${esc(memberName(v.createdBy))} ${v.createdAt?ago(v.createdAt):""} · ${closed ? `closed${v.closedAt?` <span class="date">${fmt(v.closedAt.slice(0,10))}</span>`:""}${closedHowLabel(v)}` : v.kind==="choice" ? `an option needs ${majorityNeed()} of ${activeMembers().length} votes` : `needs ${majorityNeed()} of ${activeMembers().length} votes For to pass`}${task?` · task: ${esc(task.title)}`:""}</div>
+        <div class="meta">${v.kind==="choice"?"Choose one":"Motion"} · opened by ${esc(memberName(v.createdBy))} ${v.createdAt?ago(v.createdAt):""} · ${closed ? `closed${v.closedAt?` <span class="date">${fmt(v.closedAt.slice(0,10))}</span>`:""}${closedHowLabel(v)}` : v.kind==="choice" ? `an option needs ${majorityNeed()} of ${voters().length} votes` : `needs ${majorityNeed()} of ${voters().length} votes For to pass`}${task?` · task: ${esc(task.title)}`:""}</div>
       </div>
-      ${out ? `<span class="pill ${out.cls} big">${out.text}</span>` : mine ? `<span class="pill ok">You voted: ${esc(mine.choice)}</span>` : `<span class="pill soon">Your vote needed</span>`}
+      ${out ? `<span class="pill ${out.cls} big">${out.text}</span>` : mine ? `<span class="pill ok">You voted: ${esc(mine.choice)}</span>` : canVote(myMemberId()) ? `<span class="pill soon">Your vote needed</span>` : `<span class="pill">No vote</span>`}
     </div>
     ${v.details ? `<div class="vd-wrap"><div class="vote-details ${expandedVotes.has(v.id)?"":"clamped"}" id="vd-${v.id}">${renderMentions(v.details)}</div><button type="button" class="link vd-more" data-act="vd-toggle" data-vid="${v.id}" hidden>${expandedVotes.has(v.id)?"less":"more..."}</button></div>` : ""}
-    ${!closed ? `<div class="ballot" role="group" aria-label="Cast your vote">${tally.map(x=>`<button type="button" class="${mine && mine.choice===x.o?"chosen":""}" data-act="cast" data-vid="${v.id}" data-choice="${esc(x.o)}" aria-pressed="${!!(mine && mine.choice===x.o)}">${esc(x.o)}</button>`).join("")}${mine?`<button type="button" class="link" data-act="uncast" data-vid="${v.id}">Withdraw my vote</button>`:""}</div>` : ""}
+    ${!closed && !canVote(myMemberId()) && member(myMemberId()) ? `<p class="meta" style="margin:8px 0">You don't have a vote on council decisions.</p>` : ""}
+    ${!closed && canVote(myMemberId()) ? `<div class="ballot" role="group" aria-label="Cast your vote">${tally.map(x=>`<button type="button" class="${mine && mine.choice===x.o?"chosen":""}" data-act="cast" data-vid="${v.id}" data-choice="${esc(x.o)}" aria-pressed="${!!(mine && mine.choice===x.o)}">${esc(x.o)}</button>`).join("")}${mine?`<button type="button" class="link" data-act="uncast" data-vid="${v.id}">Withdraw my vote</button>`:""}</div>` : ""}
     <div class="tally">${tally.map(x=>`<div class="trow"><span class="tl">${esc(x.o)}</span><span class="tbar"><span style="width:${Math.round(x.n/max*100)}%"></span></span><span class="tn">${x.n}</span><span class="tw">${x.who.map(id=>esc(id===myMemberId()?"You":shortName(id))).join(", ")}</span></div>`).join("")}</div>
-    <div class="vote-foot"><span class="meta">${cast} of ${eligible} member${eligible===1?"":"s"} voted${!closed && notYet.length ? ` · waiting on ${notYet.map(m=>esc(m.id===myMemberId()?"you":shortName(m))).join(", ")}` : ""}</span>
+    <div class="vote-foot"><span class="meta">${closed ? `${cast} member${cast===1?"":"s"} voted` : `${cast} of ${eligible} member${eligible===1?"":"s"} voted`}${!closed && notYet.length ? ` · waiting on ${notYet.map(m=>esc(m.id===myMemberId()?"you":shortName(m))).join(", ")}` : ""}</span>
       <span class="vote-acts">${!closed && !ro() && member(myMemberId()) ? `<button type="button" class="small" data-act="close-vote" data-vid="${v.id}">Close voting now</button>` : ""}${canManageVote(v) ? `<button type="button" class="small" data-act="ask-rmvote">Delete</button><span data-confirm hidden><button type="button" class="small danger" data-act="rmvote" data-vid="${v.id}">Delete vote</button> <button type="button" class="small" data-act="cancel-delete">Keep</button></span>` : ""}
       ${closed ? `<button type="button" class="small" data-act="vote-task" data-vid="${v.id}">Create follow-up task</button>` : ""}</span></div>
   </article>`;
@@ -1611,7 +1618,7 @@ async function closeVote(v, how, byCast = false){
 // If a vote is decided but wasn't closed (e.g. the deciding voter's page closed), the creator or owner closes it.
 let sweepTimer = null;
 function sweepVotes(){
-  if(ro() || S.mode==="loading") return; const act = activeMembers(); if(!act.length) return;
+  if(ro() || S.mode==="loading") return; const act = voters(); if(!act.length) return;
   for(const v of S.votes){
     if(voteClosed(v) || !(v.createdBy===myMemberId() || iAmOwner())) continue;
     const d = voteDecision(v, voteBallots(v)); if(!d) continue;
@@ -1626,7 +1633,7 @@ let readsLoaded = false;
 function markVoteSeen(vid){ reads.votesSeen = {...(reads.votesSeen||{}), [vid]: true}; saveReads(); }
 function voteSummaryHtml(v){
   const out = voteOutcome(v); const tally = voteTally(v); const max = Math.max(1, ...tally.map(x=>x.n));
-  const notVoted = activeMembers().filter(m => !voteBallots(v).some(b=>b.memberId===m.id));
+  const notVoted = voters().filter(m => !voteBallots(v).some(b=>b.memberId===m.id));
   return `<h2>Vote completed</h2>
   <p style="margin:-6px 0 12px;font-weight:600">${esc(v.title)}</p>
   <div style="margin-bottom:12px"><span class="pill ${out.cls} big">${out.text}</span></div>
@@ -1647,7 +1654,7 @@ function viewVotes(){
   const open = S.votes.filter(v=>!voteClosed(v)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
   const closed = S.votes.filter(voteClosed).sort((a,b)=>(b.closedAt||b.createdAt||"").localeCompare(a.closedAt||a.createdAt||""));
   return `<div class="section-head"><div><h2>Open Votes</h2><p class="sub">Council decisions between meetings. Everyone sees who voted and how, so results can go straight into the minutes.</p></div>${ro()?"":`<button class="primary" data-act="new-vote">New vote</button>`}</div>
-  <div class="rule-note"><b>Majority rule:</b> a decision needs more than half of the ${activeMembers().length} active members, so <b>${majorityNeed()} votes</b>. A motion passes as soon as ${majorityNeed()} members vote For, and fails as soon as that is no longer possible (Against and Abstain both count as not For). A vote between options is decided when one option gets ${majorityNeed()} votes. Voting closes automatically at that point, and every member is emailed the result.</div>
+  <div class="rule-note"><b>Majority rule:</b> a decision needs more than half of the ${voters().length} voting members, so <b>${majorityNeed()} votes</b>. A motion passes as soon as ${majorityNeed()} members vote For, and fails as soon as that is no longer possible (Against and Abstain both count as not For). A vote between options is decided when one option gets ${majorityNeed()} votes. Voting closes automatically at that point, and every member is emailed the result.</div>
   ${open.length ? `<div class="votes">${open.map(voteCard).join("")}</div>` : `<div class="empty">No open votes. Use <b>New vote</b> to put a motion to council, like "Approve the $4,200 gate motor quote".</div>`}
   <details class="done-votes" id="doneVotes" ${showDoneVotes?"open":""}><summary><h3>Completed Votes <span class="count">(${closed.length})</span></h3><span class="sub">${showDoneVotes?"Hide":"Show"}</span></summary>${closed.length ? `<div class="votes">${closed.map(voteCard).join("")}</div>` : `<div class="empty">No completed votes yet. When a vote closes, it's kept here with its result and who voted.</div>`}</details>`;
 }
@@ -1656,7 +1663,7 @@ function voteModal(){
   <form class="form" id="voteForm">
     <label class="full">Motion or question<input id="vTitle" name="title" required placeholder="e.g. Approve Coastal Gates quote of $4,200 for gate motor replacement"></label>
     <label>Type<select id="vKind" name="kind">${opts([["motion","Motion (For / Against / Abstain)"],["choice","Choose between options"]],"motion")}</select></label>
-    <p class="sub full" style="margin:0">Majority rule: this needs ${majorityNeed()} of ${activeMembers().length} active members. Voting closes as soon as the result is decided, and everyone is emailed the result.</p>
+    <p class="sub full" style="margin:0">Majority rule: this needs ${majorityNeed()} of ${voters().length} voting members. Voting closes as soon as the result is decided, and everyone is emailed the result.</p>
     <label class="full" id="vOptsWrap" hidden>Options, one per line<textarea id="vOpts" name="options" placeholder="Coastal Gates – $4,200&#10;Metro Door – $4,950&#10;Abstain"></textarea></label>
     <label class="full">Details<span class="mention-wrap"><textarea id="vDetails" name="details" data-mentions placeholder="Background, quotes, links. Type @ to tag someone."></textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     <label class="full">Related task (optional)<select id="vTask" name="taskId"><option value="">None</option>${opts(S.tasks.filter(t=>t.status!=="done").map(t=>[t.id,t.title]),"")}</select></label>
@@ -1712,6 +1719,8 @@ function allDocs(){
 }
 /* ---------- change log: add newest entries at the top ---------- */
 const CHANGELOG = [
+  ["2026-12-07", [
+    "Members can be marked as not having a vote (Members, edit their name, untick \"Has a vote\"). They stay on council and keep their tasks, but aren't counted toward the majority, asked to vote, or sent vote reminders. They still get vote results."]],
   ["2026-12-05", [
     "Members who haven't voted get a reminder in their 7 AM email two days after a vote opens, then every two days until they vote or the vote closes.",
     "A + button at the bottom of each Tasks board column adds a task straight into that column."]],
@@ -2152,7 +2161,7 @@ document.addEventListener("click", async ev => {
       const doc = {title:d.title.trim(), details:d.details.trim(), kind:d.kind, options, status:"open", createdBy:myMemberId(), createdAt:nowIso(), taskId:d.taskId||""};
       if(await store.set("votes", vid, doc)){
         closeModal(); toast("Vote opened"); location.hash = "votes";
-        const others = activeMembers().map(m=>m.id).filter(x=>x!==myMemberId());
+        const others = voters().map(m=>m.id).filter(x=>x!==myMemberId());
         const tagged = extractMentions(doc.details).filter(x=>x!==myMemberId());
         logActivity({type:"vote", text:`opened a vote: "${doc.title}"`, voteId:vid, forIds:others, mentions: tagged.length ? tagged : undefined, textYou: tagged.length ? `tagged you in a vote: "${doc.title}"` : undefined});
         if(tagged.length) emailMembers(tagged, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
@@ -2292,9 +2301,10 @@ document.addEventListener("click", async ev => {
       const f = $("#memberForm"); if(!f.reportValidity()) return;
       const d = formData(f); const prev = id ? clean(S.members.find(m=>m.id===id)) : {active:true};
       d.emailOptOut = !$("#mEmailN").checked;
+      d.nonVoting = !$("#mVotes").checked;
       const dupe = S.members.find(m => m.id !== id && lc(m.email) === lc(d.email));
       if(dupe){ toast(`${dupe.name} already uses that email.`); return; }
-      if(id && lc(prev.email) === lc(me.email) && lc(d.email) !== lc(me.email)){ toast("You can't change your own sign-in email here. Ask another member to do it."); return; }
+      if(id && me && lc(prev.email) === lc(me.email) && lc(d.email) !== lc(me.email)){ toast("You can't change your own sign-in email here. Ask another member to do it."); return; }
       if(await store.saveMember(id || uid(), {...prev, ...d}, id ? prev : null)){ closeModal(); toast(id?"Member saved":"Member added"); if(!id) logActivity({type:"member", text:`added ${d.name} to the council`}); }
       break;
     }
