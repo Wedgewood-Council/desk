@@ -1078,7 +1078,7 @@ function taskModal(t, prefill){
     <label>Category<select id="tCat" name="category"><option value="">—</option>${opts(CATEGORIES.map(c=>[c,c]), t.category)}</select></label>
     <div class="full unit-field"><label for="tUnitIn">Units</label><div class="unit-chips" id="unitChips"><span id="unitChipList"></span><input id="tUnitIn" list="unitList" autocomplete="off" enterkeyhint="done" placeholder="Type a unit # and press Enter" aria-describedby="unitHint"></div><datalist id="unitList">${knownUnits().map(u=>`<option value="${esc(u)}">`).join("")}</datalist><small class="sub" id="unitHint">Optional. Press Enter after each unit to add another.</small></div>
     ${S.contractors.length ? `<label class="full">Contractor (optional)<select id="tCtr" name="contractorId"><option value="">None</option>${opts(S.contractors.slice().sort((a,b)=>a.company.localeCompare(b.company)).map(c=>[c.id, `${c.company}${c.trade?` · ${c.trade}`:""}`]), t.contractorId||"")}</select></label>` : ""}
-    <label class="full">Notes<span class="mention-wrap"><textarea id="tNotes" name="notes" data-mentions placeholder="Details. Type @ to tag a member.">${esc(t.notes)}</textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
+    <label class="full">Notes<span class="mention-wrap"><textarea id="tNotes" name="notes" data-mentions placeholder="Details. Type @ to tag a member, or @Council for everyone.">${esc(t.notes)}</textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     ${related.length ? `<div class="full"><small class="sub">PM contacts about this task: ${related.map(c=>`<button type="button" class="link" data-act="edit-contact" data-id="${c.id}">${esc(c.subject)}</button> (${fmt(c.date)})`).join("; ")}</small></div>`:""}
     ${attachSection()}
     ${commentSection()}
@@ -1468,6 +1468,8 @@ function extractMentions(text){
     const re = new RegExp(`@${escRe(m.name)}(?![\\w])`, "i");
     if(re.test(t) && !found.includes(m.id)) found.push(m.id);
   }
+  // @Council tags every active member
+  if(/@council(?![\w])/i.test(t)) for(const m of activeMembers()) if(!found.includes(m.id)) found.push(m.id);
   return found;
 }
 function renderMentions(text){
@@ -1475,9 +1477,9 @@ function renderMentions(text){
   for(const m of S.members.slice().sort((a,b)=>b.name.length-a.name.length)){
     html = html.replace(new RegExp(`@${escRe(esc(m.name))}(?![\\w])`, "gi"), x => `<span class="mention ${m.id===mine?"me":""}">${x}</span>`);
   }
-  return html;
+  return html.replace(/@council(?![\w])/gi, x => `<span class="mention ${member(mine) && member(mine).active!==false?"me":""}" title="Everyone on council">${x}</span>`);
 }
-const mentionNames = ids => ids.map(memberName).join(", ").replace(/, ([^,]*)$/, " and $1");
+const mentionNames = ids => { const act = activeMembers(); if(act.length > 1 && act.every(m => ids.includes(m.id))) return "Council"; return ids.map(memberName).join(", ").replace(/, ([^,]*)$/, " and $1"); };
 let mp = null; // open picker: {ta, start, items, sel}
 function mentionQuery(ta){
   const before = ta.value.slice(0, ta.selectionStart);
@@ -1489,14 +1491,15 @@ function openPicker(ta){
   const mq = mentionQuery(ta); const box = ta.parentElement.querySelector(".mention-pop");
   if(!mq || !box){ closePicker(); return; }
   const items = activeMembers().filter(m => !mq.q || m.name.toLowerCase().startsWith(mq.q) || m.name.toLowerCase().split(/\s+/).some(w=>w.startsWith(mq.q))).slice(0,6);
+  if(!mq.q || "council".startsWith(mq.q)) items.push({id:"council", name:"Council", council:true});
   if(!items.length || (mq.q.includes(" ") && !items.some(m=>m.name.toLowerCase().startsWith(mq.q)))){ closePicker(); return; }
   mp = {ta, start: mq.start, items, sel: mp && mp.ta===ta ? Math.min(mp.sel, items.length-1) : 0, box};
-  box.innerHTML = items.map((m,i)=>`<button type="button" role="option" aria-selected="${i===mp.sel}" data-act="pick-mention" data-mid="${m.id}"><b>${esc(m.name)}</b><span>${esc(roleName(m.role))}</span></button>`).join("");
+  box.innerHTML = items.map((m,i)=>`<button type="button" role="option" aria-selected="${i===mp.sel}" data-act="pick-mention" data-mid="${m.id}"><b>${esc(m.name)}</b><span>${m.council ? "Everyone on council" : esc(roleName(m.role))}</span></button>`).join("");
   box.hidden = false;
 }
 function closePicker(){ if(mp && mp.box) mp.box.hidden = true; mp = null; }
 function pickMention(id){
-  if(!mp) return; const m = member(id); const ta = mp.ta;
+  if(!mp) return; const m = id === "council" ? {name:"Council"} : member(id); const ta = mp.ta;
   const after = ta.value.slice(ta.selectionStart);
   const ins = "@" + m.name + " ";
   ta.value = ta.value.slice(0, mp.start) + ins + after.replace(/^[\w.'\-]*/, "");
@@ -1665,7 +1668,7 @@ function voteModal(){
     <label>Type<select id="vKind" name="kind">${opts([["motion","Motion (For / Against / Abstain)"],["choice","Choose between options"]],"motion")}</select></label>
     <p class="sub full" style="margin:0">Majority rule: this needs ${majorityNeed()} of ${voters().length} voting members. Voting closes as soon as the result is decided, and everyone is emailed the result.</p>
     <label class="full" id="vOptsWrap" hidden>Options, one per line<textarea id="vOpts" name="options" placeholder="Coastal Gates – $4,200&#10;Metro Door – $4,950&#10;Abstain"></textarea></label>
-    <label class="full">Details<span class="mention-wrap"><textarea id="vDetails" name="details" data-mentions placeholder="Background, quotes, links. Type @ to tag someone."></textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
+    <label class="full">Details<span class="mention-wrap"><textarea id="vDetails" name="details" data-mentions placeholder="Background, quotes, links. Type @ to tag someone, or @Council for everyone."></textarea><span class="mention-pop" role="listbox" hidden></span></span></label>
     <label class="full">Related task (optional)<select id="vTask" name="taskId"><option value="">None</option>${opts(S.tasks.filter(t=>t.status!=="done").map(t=>[t.id,t.title]),"")}</select></label>
   </form>
   <p class="sub" style="margin-top:10px">Every current member gets an in-app notification and an email. Check your bylaws for any rules about council decisions made outside a meeting.</p>
@@ -1720,6 +1723,7 @@ function allDocs(){
 /* ---------- change log: add newest entries at the top ---------- */
 const CHANGELOG = [
   ["2026-12-07", [
+    "Type @Council in a task's notes, a comment or a vote to tag everyone on council. Each member gets the usual tag notification and email.",
     "Members can be marked as not having a vote (Members, edit their name, untick \"Has a vote\"). They stay on council and keep their tasks, but aren't counted toward the majority, asked to vote, or sent vote reminders. They still get vote results."]],
   ["2026-12-05", [
     "Members who haven't voted get a reminder in their 7 AM email two days after a vote opens, then every two days until they vote or the vote closes.",
@@ -1885,7 +1889,7 @@ const commentSection = () => `<div class="full discuss">
     <b>Discussion</b>
     ${mf && mf.isNew ? `<p class="sub" style="margin:0;font-size:13px">Save the task first, then the council can comment on it.</p>` : `
     <div class="composer">
-      <span class="mention-wrap"><textarea id="cmText" data-mentions placeholder="Ask a question or post an update. Type @ to tag someone." rows="2"></textarea><span class="mention-pop" role="listbox" hidden></span></span>
+      <span class="mention-wrap"><textarea id="cmText" data-mentions placeholder="Ask a question or post an update. Type @ to tag someone, or @Council for everyone." rows="2"></textarea><span class="mention-pop" role="listbox" hidden></span></span>
       <div class="composer-row"><select id="cmKind" aria-label="Type of comment">${opts(COMMENT_KINDS,"comment")}</select><button type="button" class="primary small" data-act="post-comment">Post</button></div>
     </div>`}
     <div id="commentList" class="comments"></div>
@@ -2164,7 +2168,9 @@ document.addEventListener("click", async ev => {
         const others = voters().map(m=>m.id).filter(x=>x!==myMemberId());
         const tagged = extractMentions(doc.details).filter(x=>x!==myMemberId());
         logActivity({type:"vote", text:`opened a vote: "${doc.title}"`, voteId:vid, forIds:others, mentions: tagged.length ? tagged : undefined, textYou: tagged.length ? `tagged you in a vote: "${doc.title}"` : undefined});
-        if(tagged.length) emailMembers(tagged, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
+        const tagV = tagged.filter(canVote), tagN = tagged.filter(x => !canVote(x));
+        if(tagV.length) emailMembers(tagV, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
+        if(tagN.length) emailMembers(tagN, {subject:`You were tagged in a vote: ${doc.title}`, line:`tagged you in a new vote: "${doc.title}".`, snippet: snipText(doc.details, 400), voteId: vid});
         const untagged = others.filter(x => !tagged.includes(x));
         if(untagged.length) emailMembers(untagged, {subject:`New vote: ${doc.title}`, line:`opened a new vote: "${doc.title}". Your vote is needed.`, snippet: snipText(doc.details, 400), voteId: vid});
       }
